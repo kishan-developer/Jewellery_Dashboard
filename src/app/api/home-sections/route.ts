@@ -16,7 +16,7 @@ async function listMediaLibrary(): Promise<string[]> {
   const collected: string[] = [];
   for (const dir of dirs) {
     try {
-      const files = await readdir(dir.fsPath);
+      const files = await readdir(/*turbopackIgnore: true*/ dir.fsPath);
       files
         .filter((name) => /\.(jpe?g|png|webp|avif)$/i.test(name))
         .sort()

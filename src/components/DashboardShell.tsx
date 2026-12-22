@@ -10,11 +10,23 @@ import { getAuthRoleName } from "@/lib/session";
 import { site } from "@store/lib/site";
 
 function DashboardFooter() {
+  const [year, setYear] = useState(2026);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setYear(new Date().getFullYear());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <footer className="mt-auto border-t border-line bg-canvas/70 px-3 py-4 text-xs text-muted sm:px-5 lg:px-8">
       <div className="flex flex-col items-center justify-between gap-2 text-center sm:flex-row sm:text-left">
         <p>
-          © {new Date().getFullYear()} {site.name}. All rights reserved.
+          © {year} {site.name}. All rights reserved.
         </p>
         <p>
           Made with <span aria-hidden="true" className="text-primary">♥</span> by{" "}
@@ -45,8 +57,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     let active = true;
     const current = getAuthSession();
     if (!current?.accessToken) {
-      setVerified(true);
-      return;
+      Promise.resolve().then(() => {
+        if (active) setVerified(true);
+      });
+      return () => {
+        active = false;
+      };
     }
 
     authApi
