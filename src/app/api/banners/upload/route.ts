@@ -1,18 +1,28 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-
-const ALLOWED_TYPES: Record<string, string> = {
-  "image/jpeg": ".jpeg",
-  "image/jpg": ".jpeg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/avif": ".avif",
-};
+import { requireDashboardPermission } from "@/lib/serverAuth";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
+function detectImageExt(buffer: Buffer): string | null {
+  if (buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return ".jpeg";
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return ".png";
+  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") {
+    return ".webp";
+  }
+  if (buffer.subarray(4, 8).toString("ascii") === "ftyp") {
+    const brand = buffer.subarray(8, 12).toString("ascii");
+    if (brand === "avif" || brand === "avis" || brand === "mif1") return ".avif";
+  }
+  return null;
+}
+
 export async function POST(request: Request) {
+  const authCheck = await requireDashboardPermission(request, "banners.manage");
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const formData = await request.formData();
     const file = formData.get("file");
@@ -21,13 +31,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No image file provided" }, { status: 400 });
     }
 
-    const ext = ALLOWED_TYPES[file.type];
-    if (!ext) {
-      return NextResponse.json({ error: "Unsupported format. Use JPG, PNG, WEBP, or AVIF." }, { status: 400 });
-    }
-
     if (file.size > MAX_BYTES) {
       return NextResponse.json({ error: "Image must be under 10 MB." }, { status: 400 });
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const ext = detectImageExt(buffer);
+    if (!ext) {
+      return NextResponse.json({ error: "Unsupported format. Use valid JPG, PNG, WEBP, or AVIF." }, { status: 400 });
     }
 
     const baseName = file.name
@@ -35,7 +46,6 @@ export async function POST(request: Request) {
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .slice(0, 40);
     const filename = `${baseName || "Banner"}_${Date.now()}${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
 
     const frontendDir = path.resolve(process.cwd(), "..", "FrontEnd", "public", "Banners");
     const dashboardDir = path.join(process.cwd(), "public", "Banners");

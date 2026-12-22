@@ -14,11 +14,15 @@ export const metadata: Metadata = {
   description: `Jewellery management dashboard for ${site.name}.`,
 };
 
+import { StoreProvider } from "@/store/StoreProvider";
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${figtree.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col lg:flex-row">
-        <DashboardShell>{children}</DashboardShell>
+      <body suppressHydrationWarning className="flex min-h-full flex-col lg:flex-row">
+        <StoreProvider>
+          <DashboardShell>{children}</DashboardShell>
+        </StoreProvider>
       </body>
     </html>
   );

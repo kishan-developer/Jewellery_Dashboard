@@ -9,7 +9,13 @@ import { bankAccountsData, branchesData, stockRecords, transactionsData } from "
 import { formatCompact, formatNumber, formatPrice } from "@/lib/format";
 import { previewRepricedProduct, repriceAllManagedProducts, useManagedProducts } from "@/lib/productStore";
 import initialGoldRates from "@store/data/gold-rates.json";
-import type { GoldRateHistoryEntry, GoldRatesConfig } from "@store/lib/goldPricing";
+import type {
+  GoldRateHistoryEntry,
+  GoldRatesConfig,
+  OtherMetalCategory,
+  OtherMetalRate,
+  OtherMetalRateUnit,
+} from "@store/lib/goldPricing";
 import { site } from "@store/lib/site";
 
 export function FinanceLedgerView({
@@ -556,13 +562,41 @@ export function ReportsView({ kind }: { kind: "daily-closing" | "sales" | "stock
   );
 }
 
+const OTHER_METAL_PRESETS: Record<OtherMetalCategory, Omit<OtherMetalRate, "id">> = {
+  diamond: { category: "diamond", name: "Natural Diamond (VVS-EF)", unit: "per_carat", rate: 65000 },
+  silver: { category: "silver", name: "999 Fine Silver", unit: "per_10g", rate: 1200 },
+  stone: { category: "stone", name: "Natural Emerald Stone", unit: "per_carat", rate: 18000 },
+  platinum: { category: "platinum", name: "950 Platinum", unit: "per_10g", rate: 35000 },
+  custom: { category: "custom", name: "Custom Metal / Stone", unit: "per_gram", rate: 2500 },
+};
+
+const OTHER_UNIT_LABELS: Record<OtherMetalRateUnit, string> = {
+  per_10g: "per 10g",
+  per_gram: "per gram",
+  per_carat: "per carat",
+  per_piece: "per piece",
+};
+
+const OTHER_CATEGORY_BADGES: Record<OtherMetalCategory, string> = {
+  diamond: "bg-sky-100 text-sky-800 border-sky-200",
+  silver: "bg-slate-100 text-slate-800 border-slate-200",
+  stone: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  platinum: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  custom: "bg-purple-100 text-purple-800 border-purple-200",
+};
+
 export function GoldRateSettingsView() {
   const auth = useAuthSession();
   const products = useManagedProducts();
   const [gold24k, setGold24k] = useState<number>(initialGoldRates.gold24kPer10g);
   const [gold18k, setGold18k] = useState<number>(initialGoldRates.gold18kPer10g);
   const [gold14k, setGold14k] = useState<number>(initialGoldRates.gold14kPer10g);
-  const [history, setHistory] = useState<GoldRateHistoryEntry[]>(initialGoldRates.history);
+  const [otherMetals, setOtherMetals] = useState<OtherMetalRate[]>(
+    Array.isArray(initialGoldRates.otherMetals) ? (initialGoldRates.otherMetals as OtherMetalRate[]) : [],
+  );
+  const [history, setHistory] = useState<GoldRateHistoryEntry[]>(
+    initialGoldRates.history as GoldRateHistoryEntry[],
+  );
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
@@ -575,6 +609,7 @@ export function GoldRateSettingsView() {
         setGold24k(data.gold24kPer10g);
         setGold18k(data.gold18kPer10g);
         setGold14k(data.gold14kPer10g);
+        if (Array.isArray(data.otherMetals)) setOtherMetals(data.otherMetals);
         if (Array.isArray(data.history)) setHistory(data.history);
       })
       .catch(() => {});
@@ -583,10 +618,30 @@ export function GoldRateSettingsView() {
     };
   }, []);
 
+  const addOtherMetal = (category: OtherMetalCategory) => {
+    const preset = OTHER_METAL_PRESETS[category];
+    setOtherMetals((prev) => [
+      ...prev,
+      {
+        id: `${category}-${Math.random().toString(36).slice(2, 7)}`,
+        ...preset,
+      },
+    ]);
+  };
+
+  const updateOtherMetal = (id: string, patch: Partial<OtherMetalRate>) => {
+    setOtherMetals((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  };
+
+  const removeOtherMetal = (id: string) => {
+    setOtherMetals((prev) => prev.filter((item) => item.id !== id));
+  };
+
   const currentRates = {
     gold24kPer10g: gold24k,
     gold18kPer10g: gold18k,
     gold14kPer10g: gold14k,
+    otherMetals,
   };
 
   const autoDeriveFrom24k = () => {
@@ -603,14 +658,26 @@ export function GoldRateSettingsView() {
     e.preventDefault();
     setSaving(true);
     setNotice(null);
+
+    const cleanedOtherMetals = otherMetals
+      .map((item) => ({
+        ...item,
+        name: item.name.trim(),
+        rate: Math.round(Number(item.rate) || 0),
+      }))
+      .filter((item) => item.name.length > 0 && item.rate > 0);
+
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
       const res = await fetch("/api/gold-rates", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           gold24kPer10g: gold24k,
           gold18kPer10g: gold18k,
           gold14kPer10g: gold14k,
+          otherMetals: cleanedOtherMetals,
           updatedBy: auth?.user.name ?? "Kishan Dhammawat",
         }),
       });
@@ -624,17 +691,19 @@ export function GoldRateSettingsView() {
             gold24kPer10g: gold24k,
             gold18kPer10g: gold18k,
             gold14kPer10g: gold14k,
+            otherMetals: cleanedOtherMetals,
             city: "Lucknow",
           });
           backendSynced = true;
         } catch {}
       }
 
+      if (Array.isArray(data.otherMetals)) setOtherMetals(data.otherMetals);
       if (Array.isArray(data.history)) setHistory(data.history);
       const count = repriceAllManagedProducts(currentRates);
       setNotice({
         tone: "success",
-        text: `Published 24K / 18K / 14K rates and auto-updated ${count} product prices${backendSynced ? " + synced to Express Backend DB" : ""}!`,
+        text: `Published 24K / 18K / 14K${cleanedOtherMetals.length ? ` + ${cleanedOtherMetals.length} other metal/stone` : ""} rates and auto-updated ${count} product prices${backendSynced ? " + synced to Express Backend DB" : ""}!`,
       });
     } catch (error) {
       setNotice({
@@ -649,8 +718,8 @@ export function GoldRateSettingsView() {
   return (
     <>
       <PageHeader
-        title="Gold Rate Settings"
-        subtitle="Set carat-wise gold rates (24K, 18K, 14K) and automatically recalculate all product prices by carat & gram weight"
+        title="Gold & Metal Rate Settings"
+        subtitle="Set carat-wise gold rates (24K, 18K, 14K) plus Diamond, Silver, Stone & custom metal prices"
         badge={`${products.length} products linked`}
       />
 
@@ -674,6 +743,19 @@ export function GoldRateSettingsView() {
         <StatCard label="18K Gold (750)" value={formatPrice(gold18k)} hint={`${formatPrice(Math.round(gold18k / 10))} per gram · per 10g`} />
         <StatCard label="14K Gold (585)" value={formatPrice(gold14k)} hint={`${formatPrice(Math.round(gold14k / 10))} per gram · per 10g`} />
       </div>
+
+      {otherMetals.length > 0 && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {otherMetals.map((item) => (
+            <StatCard
+              key={item.id}
+              label={item.name || item.category}
+              value={formatPrice(item.rate)}
+              hint={`${OTHER_UNIT_LABELS[item.unit]}${item.unit === "per_10g" ? ` · ${formatPrice(Math.round(item.rate / 10))} / gram` : ""}`}
+            />
+          ))}
+        </div>
+      )}
 
       <form onSubmit={publishRatesAndReprice} className="card mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
@@ -740,6 +822,147 @@ export function GoldRateSettingsView() {
               = {formatPrice(Math.round(gold14k / 10))} / gram
             </span>
           </label>
+        </div>
+
+        {/* Other Metal & Stone Rates (Diamond, Silver, Stone, Custom) */}
+        <div className="mt-6 border-t border-line pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">
+                Other Metal &amp; Stone Rates ({otherMetals.length})
+              </h3>
+              <p className="mt-0.5 text-xs text-muted">
+                Add Diamond, Silver, Color Stone, Platinum, or custom material rates to publish alongside Gold
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => addOtherMetal("diamond")}
+                className="rounded-xl border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 transition-colors hover:bg-sky-100"
+              >
+                + Add Diamond
+              </button>
+              <button
+                type="button"
+                onClick={() => addOtherMetal("silver")}
+                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200"
+              >
+                + Add Silver
+              </button>
+              <button
+                type="button"
+                onClick={() => addOtherMetal("stone")}
+                className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+              >
+                + Add Stone
+              </button>
+              <button
+                type="button"
+                onClick={() => addOtherMetal("custom")}
+                className="rounded-xl border border-primary/40 bg-tint px-3 py-1.5 text-xs font-semibold text-primary-dark transition-colors hover:bg-primary hover:text-white"
+              >
+                + Add Other Metal
+              </button>
+            </div>
+          </div>
+
+          {otherMetals.length === 0 ? (
+            <div className="mt-3 rounded-2xl border border-dashed border-line bg-canvas/50 px-4 py-5 text-center text-xs text-muted">
+              No extra metals or stones added. Use <strong>+ Add Diamond</strong>, <strong>+ Add Silver</strong>,{" "}
+              <strong>+ Add Stone</strong>, or <strong>+ Add Other Metal</strong> above.
+            </div>
+          ) : (
+            <div className="mt-3 space-y-2.5">
+              {otherMetals.map((item) => (
+                <div
+                  key={item.id}
+                  className="grid items-end gap-3 rounded-2xl border border-line bg-canvas/50 p-3.5 sm:grid-cols-12"
+                >
+                  <label className="text-[11px] font-medium text-muted uppercase sm:col-span-2">
+                    <span className="flex items-center gap-1.5">
+                      <span>Type</span>
+                      <span
+                        className={`rounded-full border px-1.5 py-0.2 text-[9px] font-semibold uppercase ${OTHER_CATEGORY_BADGES[item.category]}`}
+                      >
+                        {item.category}
+                      </span>
+                    </span>
+                    <select
+                      value={item.category}
+                      onChange={(e) =>
+                        updateOtherMetal(item.id, { category: e.target.value as OtherMetalCategory })
+                      }
+                      className="mt-1 h-9 w-full rounded-xl border border-line bg-white px-2.5 text-xs font-medium text-ink outline-none focus:border-primary"
+                    >
+                      <option value="diamond">Diamond</option>
+                      <option value="silver">Silver</option>
+                      <option value="stone">Stone</option>
+                      <option value="platinum">Platinum</option>
+                      <option value="custom">Other / Custom</option>
+                    </select>
+                  </label>
+
+                  <label className="text-[11px] font-medium text-muted uppercase sm:col-span-4">
+                    Metal / Stone Name *
+                    <input
+                      type="text"
+                      required
+                      value={item.name}
+                      onChange={(e) => updateOtherMetal(item.id, { name: e.target.value })}
+                      placeholder="e.g. Natural Diamond (VVS-EF) / 999 Silver"
+                      className="mt-1 h-9 w-full rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink outline-none focus:border-primary"
+                    />
+                  </label>
+
+                  <label className="text-[11px] font-medium text-muted uppercase sm:col-span-2">
+                    Unit
+                    <select
+                      value={item.unit}
+                      onChange={(e) =>
+                        updateOtherMetal(item.id, { unit: e.target.value as OtherMetalRateUnit })
+                      }
+                      className="mt-1 h-9 w-full rounded-xl border border-line bg-white px-2.5 text-xs font-medium text-ink outline-none focus:border-primary"
+                    >
+                      <option value="per_10g">Per 10g</option>
+                      <option value="per_gram">Per Gram</option>
+                      <option value="per_carat">Per Carat</option>
+                      <option value="per_piece">Per Piece</option>
+                    </select>
+                  </label>
+
+                  <label className="text-[11px] font-medium text-muted uppercase sm:col-span-3">
+                    Rate (₹ {OTHER_UNIT_LABELS[item.unit]}) *
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      step={1}
+                      value={item.rate}
+                      onChange={(e) => updateOtherMetal(item.id, { rate: Number(e.target.value) || 0 })}
+                      className="mt-1 h-9 w-full rounded-xl border border-line bg-white px-3 text-xs font-semibold text-primary-dark outline-none focus:border-primary"
+                    />
+                    {item.unit === "per_10g" && item.rate > 0 && (
+                      <span className="mt-0.5 block text-[10px] font-normal normal-case text-muted">
+                        = {formatPrice(Math.round(item.rate / 10))} / gram
+                      </span>
+                    )}
+                  </label>
+
+                  <div className="flex justify-end sm:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => removeOtherMetal(item.id)}
+                      title="Remove rate"
+                      className="h-9 w-full rounded-xl border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
@@ -820,6 +1043,7 @@ export function GoldRateSettingsView() {
                 <th className="text-right">24K / 10g</th>
                 <th className="text-right">18K / 10g</th>
                 <th className="text-right">14K / 10g</th>
+                <th>Other Metals &amp; Stones</th>
                 <th>Published By</th>
               </tr>
             </thead>
@@ -830,6 +1054,11 @@ export function GoldRateSettingsView() {
                   <td className="text-right font-semibold text-primary-dark">{formatPrice(row.gold24kPer10g)}</td>
                   <td className="text-right">{formatPrice(row.gold18kPer10g)}</td>
                   <td className="text-right text-muted">{formatPrice(row.gold14kPer10g)}</td>
+                  <td className="text-xs text-muted">
+                    {row.otherMetals && row.otherMetals.length > 0
+                      ? row.otherMetals.map((m) => `${m.name}: ${formatPrice(m.rate)}`).join(" · ")
+                      : "—"}
+                  </td>
                   <td className="text-muted">{row.updatedBy}</td>
                 </tr>
               ))}

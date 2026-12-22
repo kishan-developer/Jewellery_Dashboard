@@ -111,7 +111,9 @@ export function HomeBannersManager() {
       if (!uploadedUrl) {
         const body = new FormData();
         body.append("file", file);
-        const res = await fetch("/api/banners/upload", { method: "POST", body });
+        const headers: Record<string, string> = {};
+        if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
+        const res = await fetch("/api/banners/upload", { method: "POST", headers, body });
         const data = (await res.json()) as { image?: string; error?: string };
         if (!res.ok || !data.image) {
           throw new Error(data.error || "Upload failed");
@@ -131,9 +133,11 @@ export function HomeBannersManager() {
   const saveAll = async () => {
     setSaving(true);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
       const res = await fetch("/api/banners", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ slides }),
       });
       const data = (await res.json()) as { slides?: BannerSlide[]; library?: string[]; error?: string };

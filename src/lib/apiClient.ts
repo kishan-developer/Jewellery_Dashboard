@@ -1,120 +1,43 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import {
+  ApiClientError,
+  DASHBOARD_API_BASE_URL,
+  DASHBOARD_API_ORIGIN,
+  dashboardApiSlice,
+  toApiClientError,
+} from "@/store/api/dashboardApi";
+import {
+  type AuthSession,
+  type AuthUser,
+  readStoredDashboardAuth,
+  setAuthSessionState,
+} from "@/store/slices/authSlice";
+import { dashboardStore, useDashboardSelector } from "@/store/store";
 
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\/$/, "");
-export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, "");
+export type { AuthSession, AuthUser };
+export { ApiClientError };
 
-export type AuthUser = {
-  _id: string;
-  name: string;
-  email: string;
-  phone?: string;
-  role?: { _id: string; name: string; label?: string; permissions?: string[] } | string;
-  branch?: { _id: string; name?: string; code?: string } | string | null;
-};
-
-export type AuthSession = {
-  accessToken: string;
-  user: AuthUser;
-};
-
-const STORAGE_KEY = "dashboard.backend.auth";
-const listeners = new Set<() => void>();
-let cachedRaw: string | null | undefined;
-let cachedSession: AuthSession | null = null;
-
-function notify() {
-  cachedRaw = undefined;
-  listeners.forEach((l) => l());
-}
+export const API_BASE_URL = DASHBOARD_API_BASE_URL;
+export const API_ORIGIN = DASHBOARD_API_ORIGIN;
 
 export function getAuthSession(): AuthSession | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === cachedRaw) return cachedSession;
-    cachedRaw = raw;
-    cachedSession = raw ? (JSON.parse(raw) as AuthSession) : null;
-    return cachedSession;
-  } catch {
-    return null;
-  }
+  const { session, hydrated } = dashboardStore.getState().auth;
+  return hydrated ? session : readStoredDashboardAuth();
 }
 
 export function setAuthSession(session: AuthSession | null) {
-  if (typeof window === "undefined") return;
-  try {
-    if (session) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    } else {
-      window.localStorage.removeItem(STORAGE_KEY);
-    }
-  } catch {}
-  notify();
+  dashboardStore.dispatch(setAuthSessionState(session));
 }
 
 export function useAuthSession(): AuthSession | null {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      if (typeof window !== "undefined") window.addEventListener("storage", cb);
-      return () => {
-        listeners.delete(cb);
-        if (typeof window !== "undefined") window.removeEventListener("storage", cb);
-      };
-    },
-    getAuthSession,
-    () => null,
-  );
+  return useDashboardSelector((state) => state.auth.session);
 }
 
 export function resolveMediaUrl(url?: string | null): string {
   if (!url) return "";
   if (url.startsWith("/uploads/")) return `${API_ORIGIN}${url}`;
   return url;
-}
-
-export class ApiClientError extends Error {
-  status: number;
-  code?: string;
-  constructor(status: number, message: string, code?: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
-
-let refreshPromise: Promise<string | null> | null = null;
-
-async function tryRefreshToken(): Promise<string | null> {
-  if (refreshPromise) return refreshPromise;
-  refreshPromise = (async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-      });
-      if (!res.ok) {
-        setAuthSession(null);
-        return null;
-      }
-      const body = (await res.json()) as { accessToken?: string; user?: AuthUser };
-      if (!body.accessToken) {
-        setAuthSession(null);
-        return null;
-      }
-      const prev = getAuthSession();
-      const nextUser = body.user ?? prev?.user;
-      if (nextUser) setAuthSession({ accessToken: body.accessToken, user: nextUser });
-      return body.accessToken;
-    } catch {
-      return null;
-    } finally {
-      refreshPromise = null;
-    }
-  })();
-  return refreshPromise;
 }
 
 type RequestOptions = {
@@ -124,47 +47,37 @@ type RequestOptions = {
   auth?: boolean;
 };
 
-export async function apiRequest<T = Record<string, unknown>>(path: string, opts: RequestOptions = {}): Promise<T> {
+export async function apiRequest<T = Record<string, unknown>>(
+  path: string,
+  opts: RequestOptions = {},
+): Promise<T> {
   const { method = "GET", body, formData, auth = true } = opts;
-  const session = getAuthSession();
 
-  const buildHeaders = (token?: string): Record<string, string> => {
-    const headers: Record<string, string> = {};
-    if (!formData && body !== undefined) headers["Content-Type"] = "application/json";
-    if (auth && token) headers.Authorization = `Bearer ${token}`;
-    return headers;
-  };
-
-  const execute = (token?: string) =>
-    fetch(`${API_BASE_URL}${path}`, {
-      method,
-      credentials: "include",
-      headers: buildHeaders(token),
-      body: formData ?? (body !== undefined ? JSON.stringify(body) : undefined),
-      cache: "no-store",
-    });
-
-  let res = await execute(session?.accessToken);
-  if (res.status === 401 && auth && session?.accessToken) {
-    const renewed = await tryRefreshToken();
-    if (renewed) res = await execute(renewed);
-  }
-
-  if (res.status === 204) return {} as T;
-
-  const json = (await res.json().catch(() => ({}))) as {
-    message?: string;
-    error?: { message?: string; code?: string };
-  } & T;
-
-  if (!res.ok) {
-    throw new ApiClientError(
-      res.status,
-      json.error?.message || json.message || `Request failed (${res.status})`,
-      json.error?.code,
+  if (method === "GET") {
+    const res = await dashboardStore.dispatch(
+      dashboardApiSlice.endpoints.genericQuery.initiate(
+        { url: path, skipAuth: !auth },
+        { forceRefetch: true, subscribe: false },
+      ),
     );
+    if ("error" in res && res.error) {
+      throw toApiClientError(res.error);
+    }
+    return ((res.data as T | undefined) ?? ({} as T));
   }
-  return json;
+
+  const res = await dashboardStore.dispatch(
+    dashboardApiSlice.endpoints.genericMutation.initiate({
+      url: path,
+      method,
+      body: formData ?? body,
+      skipAuth: !auth,
+    }),
+  );
+  if ("error" in res && res.error) {
+    throw toApiClientError(res.error);
+  }
+  return ((res.data as T | undefined) ?? ({} as T));
 }
 
 export const isAuthenticated = () => Boolean(getAuthSession()?.accessToken);
@@ -207,6 +120,24 @@ export const authApi = {
       body: { email, currentPassword, newPassword },
       auth: false,
     }),
+  sendPasswordOtp: (email: string) =>
+    apiRequest<{ message?: string; expiresInMinutes?: number; cooldownSeconds?: number }>("/auth/password-otp/send", {
+      method: "POST",
+      body: { email },
+      auth: false,
+    }),
+  verifyPasswordOtp: (email: string, otp: string) =>
+    apiRequest<{ message?: string; verified?: boolean }>("/auth/password-otp/verify", {
+      method: "POST",
+      body: { email, otp },
+      auth: false,
+    }),
+  resetPasswordWithOtp: (email: string, otp: string, newPassword: string) =>
+    apiRequest<{ message?: string; updated?: boolean }>("/auth/password-otp/reset", {
+      method: "POST",
+      body: { email, otp, newPassword },
+      auth: false,
+    }),
 };
 
 export const usersApi = {
@@ -237,7 +168,7 @@ export const branchesApi = {
 
 export const categoriesApi = {
   list: () => apiRequest<{ items?: Record<string, unknown>[]; data?: Record<string, unknown>[] }>("/categories", { auth: false }),
-  create: (body: { name: string; slug: string; description?: string; isActive?: boolean }) =>
+  create: (body: { name: string; slug: string; description?: string; image?: string; images?: string[]; isActive?: boolean }) =>
     apiRequest<Record<string, unknown>>("/categories", { method: "POST", body }),
   update: (id: string, body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>(`/categories/${id}`, { method: "PATCH", body }),
@@ -245,7 +176,8 @@ export const categoriesApi = {
 };
 
 export const productsApi = {
-  list: (query = "") => apiRequest<{ items: Record<string, unknown>[]; total: number }>(`/products${query}`, { auth: false }),
+  list: (query = "") => apiRequest<{ items: Record<string, unknown>[]; total: number }>(`/products${query}`),
+  get: (id: string) => apiRequest<Record<string, unknown>>(`/products/${encodeURIComponent(id)}`),
   lookup: (code: string) => apiRequest<Record<string, unknown>>(`/products/lookup/${encodeURIComponent(code)}`),
   create: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/products", { method: "POST", body }),
   update: (id: string, body: Record<string, unknown>) =>
@@ -255,8 +187,13 @@ export const productsApi = {
 
 export const metalRatesApi = {
   caratRates: () => apiRequest<Record<string, unknown>>("/metal-rates/carat-rates", { auth: false }),
-  setCaratRates: (body: { gold24kPer10g: number; gold18kPer10g: number; gold14kPer10g: number; city?: string }) =>
-    apiRequest<Record<string, unknown>>("/metal-rates/carat-rates", { method: "POST", body }),
+  setCaratRates: (body: {
+    gold24kPer10g: number;
+    gold18kPer10g: number;
+    gold14kPer10g: number;
+    otherMetals?: { id?: string; category: string; name: string; unit: string; rate: number }[];
+    city?: string;
+  }) => apiRequest<Record<string, unknown>>("/metal-rates/carat-rates", { method: "POST", body }),
   history: () => apiRequest<{ items: Record<string, unknown>[] }>("/metal-rates/history"),
 };
 

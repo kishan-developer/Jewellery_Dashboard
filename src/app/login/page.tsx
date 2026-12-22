@@ -40,14 +40,15 @@ export default function LoginPage() {
   const auth = useAuthSession();
 
   const [mode, setMode] = useState<"login" | "update-password">("login");
+  const [otpStep, setOtpStep] = useState<"request" | "verify" | "reset">("request");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const [currentPassword, setCurrentPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -60,8 +61,18 @@ export default function LoginPage() {
     router.replace(getRoleHomePath(getAuthRoleName(auth.user.role)));
   }, [auth, router]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
   const switchMode = (next: "login" | "update-password") => {
     setMode(next);
+    setOtpStep("request");
+    setOtp("");
+    setNewPassword("");
+    setConfirmPassword("");
     setError(null);
     setSuccess(null);
   };
@@ -82,7 +93,50 @@ export default function LoginPage() {
     }
   };
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const cleanedEmail = email.trim();
+    if (!cleanedEmail) {
+      setError("Please enter your email address.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await authApi.sendPasswordOtp(cleanedEmail);
+      setOtpStep("verify");
+      setResendCooldown(res.cooldownSeconds ?? 45);
+      setSuccess(res.message || `6-digit verification code sent to ${cleanedEmail}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send verification OTP.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedOtp = otp.trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setError("Please enter the 6-digit OTP sent to your email.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await authApi.verifyPasswordOtp(email.trim(), cleanedOtp);
+      setOtpStep("reset");
+      setSuccess(res.message || "Email verified! Set your new password below.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid or expired OTP. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetWithOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccess(null);
@@ -95,22 +149,19 @@ export default function LoginPage() {
       setError("New password and confirm password do not match.");
       return;
     }
-    if (currentPassword === newPassword) {
-      setError("New password must be different from your current password.");
-      return;
-    }
 
     setLoading(true);
     try {
-      const res = await authApi.updatePassword(email.trim(), currentPassword, newPassword);
-      setCurrentPassword("");
+      const res = await authApi.resetPasswordWithOtp(email.trim(), otp.trim(), newPassword);
+      setOtp("");
       setNewPassword("");
       setConfirmPassword("");
       setPassword("");
+      setOtpStep("request");
       setMode("login");
       setSuccess(res.message || "Password updated successfully. Sign in with your new password.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update password. Please verify your details.");
+      setError(err instanceof Error ? err.message : "Could not update password. Please verify your OTP and try again.");
     } finally {
       setLoading(false);
     }
@@ -139,7 +190,11 @@ export default function LoginPage() {
           <p className="mt-1 text-xs text-muted">
             {mode === "login"
               ? "Sign in with your authorized account. Access and routes are assigned automatically by your role."
-              : "Verify your current password to set a new password for your account."}
+              : otpStep === "request"
+                ? "Enter your account email to receive a 6-digit verification OTP."
+                : otpStep === "verify"
+                  ? "Enter the 6-digit verification code sent to your email."
+                  : "Email verified. Choose a strong new password for your account."}
           </p>
         </div>
 
@@ -221,8 +276,8 @@ export default function LoginPage() {
               {loading ? "Verifying credentials…" : "Sign In"}
             </button>
           </form>
-        ) : (
-          <form onSubmit={handleUpdatePassword} className="mt-5 space-y-4">
+        ) : otpStep === "request" ? (
+          <form onSubmit={handleSendOtp} className="mt-5 space-y-4">
             <label className="block text-xs font-medium text-muted uppercase">
               Email Address
               <input
@@ -236,21 +291,112 @@ export default function LoginPage() {
               />
             </label>
 
-            <label className="block text-xs font-medium text-muted uppercase">
-              Current Password
-              <div className="relative">
-                <input
-                  type={showCurrent ? "text" : "password"}
-                  required
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  className={`${inputCls} pr-11`}
-                />
-                <EyeToggle visible={showCurrent} onToggle={() => setShowCurrent((v) => !v)} />
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+              >
+                {error}
               </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="h-11 w-full rounded-xl bg-primary text-sm font-semibold text-white transition-colors hover:bg-primary-dark disabled:opacity-60"
+            >
+              {loading ? "Sending OTP…" : "Send Verification OTP"}
+            </button>
+          </form>
+        ) : otpStep === "verify" ? (
+          <form onSubmit={handleVerifyOtp} className="mt-5 space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-line bg-canvas/60 px-3.5 py-2.5 text-xs">
+              <span className="truncate font-medium text-ink">{email.trim()}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpStep("request");
+                  setOtp("");
+                  setError(null);
+                  setSuccess(null);
+                }}
+                className="shrink-0 font-semibold text-primary-dark hover:underline"
+              >
+                Change
+              </button>
+            </div>
+
+            <label className="block text-xs font-medium text-muted uppercase">
+              6-Digit Email OTP
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="\d{6}"
+                maxLength={6}
+                required
+                autoComplete="one-time-code"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="Enter 6-digit code"
+                className={`${inputCls} text-center font-mono text-base tracking-[0.4em]`}
+              />
             </label>
+
+            {success && (
+              <div
+                role="status"
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700"
+              >
+                {success}
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+              >
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || otp.length !== 6}
+              className="h-11 w-full rounded-xl bg-primary text-sm font-semibold text-white transition-colors hover:bg-primary-dark disabled:opacity-60"
+            >
+              {loading ? "Verifying OTP…" : "Verify OTP"}
+            </button>
+
+            <div className="text-center text-xs text-muted">
+              Didn&apos;t receive the code?{" "}
+              <button
+                type="button"
+                disabled={loading || resendCooldown > 0}
+                onClick={() => handleSendOtp()}
+                className="font-semibold text-primary-dark hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend OTP"}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleResetWithOtp} className="mt-5 space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
+              <span className="truncate font-medium">✓ Verified: {email.trim()}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpStep("request");
+                  setOtp("");
+                  setError(null);
+                  setSuccess(null);
+                }}
+                className="shrink-0 font-semibold hover:underline"
+              >
+                Reset
+              </button>
+            </div>
 
             <label className="block text-xs font-medium text-muted uppercase">
               New Password

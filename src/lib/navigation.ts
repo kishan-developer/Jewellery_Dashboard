@@ -79,6 +79,7 @@ export const roles: Role[] = [
         allProducts,
         "Categories",
         "Collections",
+        "Home Page",
         "Home Banners",
         "Product Attributes",
         "Barcode Management",

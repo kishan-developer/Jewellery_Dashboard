@@ -246,13 +246,13 @@ export function Sidebar() {
         <div className="flex min-h-0 flex-1 flex-col pt-2">{renderNavContent(true)}</div>
       </aside>
 
-      {/* Desktop Sticky Sidebar (>= 1024px) */}
+      {/* Desktop Fixed Full-Height Sidebar (>= 1024px) */}
       <aside
-        className={`hidden bg-obsidian text-white/65 transition-[width] lg:sticky lg:top-0 lg:flex lg:h-screen lg:shrink-0 lg:flex-col ${
+        className={`hidden bg-obsidian text-white/65 transition-[width] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:h-dvh lg:flex-col ${
           collapsed ? "lg:w-[76px]" : "lg:w-64"
         }`}
       >
-        <div className={`flex items-center gap-3 p-4 ${collapsed ? "lg:flex-col" : ""}`}>
+        <div className={`flex shrink-0 items-center gap-3 p-4 ${collapsed ? "lg:flex-col" : ""}`}>
           <Image
             src={logo}
             alt="Dhammawat Jewellers"
@@ -276,8 +276,14 @@ export function Sidebar() {
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col">{renderNavContent(false)}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderNavContent(false)}</div>
       </aside>
+
+      {/* Desktop Spacer matching fixed sidebar width */}
+      <div
+        aria-hidden="true"
+        className={`hidden shrink-0 transition-[width] lg:block ${collapsed ? "lg:w-[76px]" : "lg:w-64"}`}
+      />
     </>
   );
 }

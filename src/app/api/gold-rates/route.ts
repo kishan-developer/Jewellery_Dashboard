@@ -1,7 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import type { GoldRatesConfig } from "@store/lib/goldPricing";
+import { requireDashboardPermission } from "@/lib/serverAuth";
+import type { GoldRatesConfig, OtherMetalCategory, OtherMetalRate, OtherMetalRateUnit } from "@store/lib/goldPricing";
+
+const VALID_OTHER_CATEGORIES = new Set<OtherMetalCategory>(["diamond", "silver", "stone", "platinum", "custom"]);
+const VALID_OTHER_UNITS = new Set<OtherMetalRateUnit>(["per_10g", "per_gram", "per_carat", "per_piece"]);
 
 const RATES_FILE = path.resolve(process.cwd(), "..", "FrontEnd", "src", "data", "gold-rates.json");
 
@@ -16,11 +20,15 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const authCheck = await requireDashboardPermission(request, "metal-rates.manage");
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const body = (await request.json()) as {
       gold24kPer10g?: number;
       gold18kPer10g?: number;
       gold14kPer10g?: number;
+      otherMetals?: unknown[];
       updatedBy?: string;
     };
 
@@ -47,6 +55,29 @@ export async function PUT(request: Request) {
       existing = null;
     }
 
+    const otherMetals: OtherMetalRate[] = Array.isArray(body.otherMetals)
+      ? body.otherMetals
+          .map((item, idx): OtherMetalRate | null => {
+            if (!item || typeof item !== "object") return null;
+            const rec = item as Record<string, unknown>;
+            const rawCat = String(rec.category ?? "custom") as OtherMetalCategory;
+            const category: OtherMetalCategory = VALID_OTHER_CATEGORIES.has(rawCat) ? rawCat : "custom";
+            const rawUnit = String(rec.unit ?? "per_gram") as OtherMetalRateUnit;
+            const unit: OtherMetalRateUnit = VALID_OTHER_UNITS.has(rawUnit) ? rawUnit : "per_gram";
+            const name = String(rec.name ?? "").trim();
+            const rate = Math.round(Number(rec.rate));
+            if (!name || !Number.isFinite(rate) || rate <= 0) return null;
+            return {
+              id: typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `${category}-${idx + 1}`,
+              category,
+              name,
+              unit,
+              rate,
+            };
+          })
+          .filter((item): item is OtherMetalRate => item !== null)
+      : (existing?.otherMetals ?? []);
+
     const updatedBy = typeof body.updatedBy === "string" && body.updatedBy.trim() ? body.updatedBy.trim() : "Admin";
     const now = new Date();
     const formattedDate = new Intl.DateTimeFormat("en-IN", {
@@ -63,6 +94,7 @@ export async function PUT(request: Request) {
       gold24kPer10g,
       gold18kPer10g,
       gold14kPer10g,
+      otherMetals,
       updatedBy,
       updatedAt: now.toISOString(),
       history: [
@@ -71,6 +103,7 @@ export async function PUT(request: Request) {
           gold24kPer10g,
           gold18kPer10g,
           gold14kPer10g,
+          otherMetals,
           updatedBy,
         },
         ...(existing?.history ?? []),

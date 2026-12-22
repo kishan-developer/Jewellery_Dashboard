@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import type { Order, OrderStatus } from "@/lib/analytics";
-import { ordersApi, useAuthSession } from "@/lib/apiClient";
+import { useAuthSession } from "@/lib/apiClient";
 import { formatDate, formatPrice } from "@/lib/format";
+import { useGetOrdersQuery } from "@/store/api/dashboardApi";
 import { StatusBadge } from "./ui";
 
 type Row = {
@@ -25,43 +26,32 @@ function toStatus(raw: unknown): OrderStatus {
 
 export function OrdersTable({ orders }: { orders: Order[] }) {
   const auth = useAuthSession();
-  const [liveRows, setLiveRows] = useState<Row[] | null>(null);
+  const { data: liveOrdersData } = useGetOrdersQuery(`?limit=${Math.max(10, orders.length)}`, {
+    skip: !auth,
+  });
 
-  useEffect(() => {
-    if (!auth) {
-      setLiveRows(null);
-      return;
+  const rows: Row[] = useMemo(() => {
+    const liveItems = auth ? liveOrdersData?.items : undefined;
+    if (liveItems?.length) {
+      return liveItems.map((o) => {
+        const addr = (o.shippingAddress as Record<string, unknown> | undefined) ?? {};
+        const items = Array.isArray(o.items) ? (o.items as Record<string, unknown>[]) : [];
+        return {
+          id: String(o.invoiceNumber ?? o.orderNumber ?? o._id),
+          date: String(o.createdAt ?? "").slice(0, 10),
+          customerName: String(o.customerName ?? "Customer"),
+          city: String(addr.city ?? "Online"),
+          itemsSummary:
+            items
+              .map((i) => `${String(i.name ?? "Jewellery")}${Number(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`)
+              .join(", ") || "Jewellery",
+          status: toStatus(o.status),
+          total: Number(o.total ?? 0),
+        };
+      });
     }
-    ordersApi
-      .list(`?limit=${Math.max(10, orders.length)}`)
-      .then((res) => {
-        if (res.items?.length) {
-          setLiveRows(
-            res.items.map((o) => {
-              const addr = (o.shippingAddress as Record<string, unknown> | undefined) ?? {};
-              const items = Array.isArray(o.items) ? (o.items as Record<string, unknown>[]) : [];
-              return {
-                id: String(o.invoiceNumber ?? o.orderNumber ?? o._id),
-                date: String(o.createdAt ?? "").slice(0, 10),
-                customerName: String(o.customerName ?? "Customer"),
-                city: String(addr.city ?? "Online"),
-                itemsSummary:
-                  items
-                    .map((i) => `${String(i.name ?? "Jewellery")}${Number(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`)
-                    .join(", ") || "Jewellery",
-                status: toStatus(o.status),
-                total: Number(o.total ?? 0),
-              };
-            }),
-          );
-        }
-      })
-      .catch(() => {});
-  }, [auth, orders.length]);
 
-  const rows: Row[] =
-    liveRows ??
-    orders.map((order) => ({
+    return orders.map((order) => ({
       id: order.id,
       date: order.date,
       customerName: order.customer.name,
@@ -72,6 +62,7 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
       status: order.status,
       total: order.total,
     }));
+  }, [auth, liveOrdersData, orders]);
 
   return (
     <div className="overflow-x-auto">

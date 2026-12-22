@@ -2,18 +2,44 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
+import { isAuthenticated, productsApi, useAuthSession } from "@/lib/apiClient";
 import { metalRatesData } from "@/lib/dashboardData";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
-import { deleteManagedProduct, useManagedProducts } from "@/lib/productStore";
+import { deleteManagedProduct, fetchBackendProductById, useManagedProducts } from "@/lib/productStore";
 
 export function ProductDetailPageView({ id }: { id: string }) {
   const router = useRouter();
+  const auth = useAuthSession();
   const products = useManagedProducts();
   const product = products.find((p) => p.id === id);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [fetchedId, setFetchedId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!auth) return;
+    let active = true;
+    fetchBackendProductById(id)
+      .catch(() => {})
+      .finally(() => {
+        if (active) setFetchedId(id);
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth, id]);
+
+  if (!product && auth && fetchedId !== id) {
+    return (
+      <section className="card max-w-xl">
+        <p className="text-sm text-muted">Loading product from MongoDB…</p>
+      </section>
+    );
+  }
 
   if (!product) {
     return (
@@ -41,13 +67,39 @@ export function ProductDetailPageView({ id }: { id: string }) {
   const estMaking = Math.round(estMetalValue * (product.makingChargePercent / 100));
   const estGst = Math.round((estMetalValue + estMaking + product.stoneCharges) * (product.gstPercent / 100));
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
+    setError(null);
+    if (isAuthenticated() && product.isDatabaseBacked) {
+      setDeleting(true);
+      try {
+        await productsApi.remove(product.id);
+        deleteManagedProduct(product.id);
+        router.push("/products");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to delete product.");
+        setConfirmDelete(false);
+      } finally {
+        setDeleting(false);
+      }
+      return;
+    }
     deleteManagedProduct(product.id);
     router.push("/products");
   };
 
   return (
     <>
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800"
+        >
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)} className="text-rose-700 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
       <PageHeader
         title={product.name}
         subtitle={`${product.sku} · ${product.metal} · /products/${product.slug}`}
@@ -78,10 +130,11 @@ export function ProductDetailPageView({ id }: { id: string }) {
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 p-1">
                 <button
                   type="button"
+                  disabled={deleting}
                   onClick={handleDelete}
-                  className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700"
+                  className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                 >
-                  Confirm Delete
+                  {deleting ? "Deleting…" : "Confirm Delete"}
                 </button>
                 <button
                   type="button"
@@ -188,11 +241,171 @@ export function ProductDetailPageView({ id }: { id: string }) {
                 <dd className="font-semibold">{product.sizeOrLength}</dd>
               </div>
               <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
+                <dt className="text-muted">Brand</dt>
+                <dd className="font-semibold">{product.brand ?? "Dhammawat Jewellers"}</dd>
+              </div>
+              <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
+                <dt className="text-muted">Gold / Metal Colour</dt>
+                <dd className="font-semibold">{product.goldColour ?? product.metal}</dd>
+              </div>
+              <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
                 <dt className="text-muted">Vault / Branch</dt>
                 <dd className="font-semibold">{product.warehouse}</dd>
               </div>
+              {product.certification?.agency && (
+                <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
+                  <dt className="text-muted">Certification</dt>
+                  <dd className="font-semibold">
+                    {product.certification.agency}
+                    {product.certification.certificateNo ? ` · ${product.certification.certificateNo}` : ""}
+                  </dd>
+                </div>
+              )}
+              {product.diamondDetails?.weightCarat != null && (
+                <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
+                  <dt className="text-muted">Diamond</dt>
+                  <dd className="font-semibold">
+                    {product.diamondDetails.weightCarat} ct
+                    {product.diamondDetails.quality ? ` · ${product.diamondDetails.quality}` : ""}
+                    {product.diamondDetails.type ? ` (${product.diamondDetails.type})` : ""}
+                  </dd>
+                </div>
+              )}
+              {product.diamondDetails?.colorStone && (
+                <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
+                  <dt className="text-muted">Color Stone</dt>
+                  <dd className="font-semibold">{product.diamondDetails.colorStone}</dd>
+                </div>
+              )}
             </dl>
           </Card>
+
+          {product.metalComponents && product.metalComponents.length > 0 && (
+            <Card
+              title={`Multi-Metal & Material Composition (${product.metalComponents.length})`}
+              subtitle="Per-component weight, gross weight, purity, rate, and price breakdown"
+            >
+              <div className="overflow-x-auto">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Material</th>
+                      <th>Purity / Quality</th>
+                      <th className="text-right">Gross Wt</th>
+                      <th className="text-right">Net Wt</th>
+                      <th className="text-right">Rate</th>
+                      <th className="text-right">Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {product.metalComponents.map((comp) => (
+                      <tr key={comp.id}>
+                        <td>
+                          <p className="font-semibold text-ink">{comp.name}</p>
+                          <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-muted">
+                            <span className="uppercase">{comp.customMaterialName || comp.materialType}</span>
+                            {comp.colour && <span>· {comp.colour}</span>}
+                            {comp.sizeOrLength && <span>· {comp.sizeOrLength}</span>}
+                            {comp.diamondType && <span>· {comp.diamondType}</span>}
+                          </div>
+                        </td>
+                        <td className="text-xs">
+                          {comp.purity || comp.quality || "—"}
+                          {comp.purityPercentage != null && ` (${comp.purityPercentage}%)`}
+                          {comp.shapeCut && <p className="text-[11px] text-muted">{comp.shapeCut}</p>}
+                        </td>
+                        <td className="text-right text-xs">
+                          {comp.grossWeight} {comp.weightUnit}
+                        </td>
+                        <td className="text-right text-xs font-medium">
+                          {comp.netWeight} {comp.weightUnit}
+                        </td>
+                        <td className="text-right text-xs">
+                          {comp.ratePerUnit ? `${formatPrice(comp.ratePerUnit)}/${comp.weightUnit}` : "—"}
+                        </td>
+                        <td className="text-right font-semibold text-primary-dark">
+                          {formatPrice(comp.price)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          {product.variants && product.variants.length > 0 && (
+            <Card
+              title={`Custom Variants (${product.variants.length})`}
+              subtitle={
+                product.variantOptions && product.variantOptions.length > 0
+                  ? product.variantOptions.map((o) => `${o.name}: ${o.values.join(", ")}`).join(" · ")
+                  : "Configured bullion, size & finish combinations"
+              }
+            >
+              <div className="overflow-x-auto">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Variant</th>
+                      <th>Bullion &amp; Size</th>
+                      <th>SKU / HUID</th>
+                      <th className="text-right">Gross / Net Wt</th>
+                      <th className="text-right">Price</th>
+                      <th className="text-right">Stock</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {product.variants.map((variant) => (
+                      <tr key={variant.id}>
+                        <td>
+                          <p className="font-semibold text-ink">{variant.title}</p>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {Object.entries(variant.options).map(([k, v]) => (
+                              <span key={`${k}-${v}`} className="rounded bg-canvas px-1.5 py-0.5 text-[10px] text-muted">
+                                {k}: {v}
+                              </span>
+                            ))}
+                            {variant.bisHallmarked && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                                BIS Hallmarked
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="text-xs">
+                          <p className="font-medium text-ink">
+                            {variant.metal ?? product.metal} ({variant.purityPercentage ?? product.purityPercentage}%)
+                          </p>
+                          {variant.sizeOrLength && <p className="text-[11px] text-muted">{variant.sizeOrLength}</p>}
+                        </td>
+                        <td className="font-mono text-xs">
+                          <p className="font-semibold text-primary-dark">{variant.sku}</p>
+                          {variant.huid && <p className="text-[11px] text-muted">{variant.huid}</p>}
+                        </td>
+                        <td className="text-right text-xs">
+                          {variant.grossWeightGrams ?? variant.netWeightGrams}g / {variant.netWeightGrams}g
+                        </td>
+                        <td className="text-right">
+                          <p className="font-semibold">{formatPrice(variant.price)}</p>
+                          {variant.compareAtPrice && variant.compareAtPrice > variant.price && (
+                            <p className="text-[11px] text-muted line-through">{formatPrice(variant.compareAtPrice)}</p>
+                          )}
+                        </td>
+                        <td className="text-right">{variant.stockQty} pcs</td>
+                        <td>
+                          <Badge tone={variant.available ? "green" : "slate"}>
+                            {variant.available ? "Active" : "Disabled"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
 
           <div className="grid gap-5 md:grid-cols-2">
             <Card title="Bullion Price Composition" subtitle="Based on Lucknow live 24K benchmark">
@@ -202,8 +415,12 @@ export function ProductDetailPageView({ id }: { id: string }) {
                   <dd className="font-medium">{formatPrice(estMetalValue)}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted">Making ({product.makingChargePercent}%)</dt>
-                  <dd className="font-medium">{formatPrice(estMaking)}</dd>
+                  <dt className="text-muted">
+                    Making ({product.makingChargeType === "fixed" ? "Fixed" : `${product.makingChargePercent}%`})
+                  </dt>
+                  <dd className="font-medium">
+                    {formatPrice(product.makingChargeType === "fixed" ? product.makingChargePercent : estMaking)}
+                  </dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-muted">Stone Charges</dt>
@@ -229,6 +446,16 @@ export function ProductDetailPageView({ id }: { id: string }) {
                   </li>
                 ))}
               </ul>
+              {product.advancedAttributes && product.advancedAttributes.length > 0 && (
+                <dl className="mt-4 space-y-1.5 border-t border-line pt-3 text-xs">
+                  {product.advancedAttributes.map((attr) => (
+                    <div key={`${attr.key}-${attr.value}`} className="flex justify-between gap-2">
+                      <dt className="text-muted">{attr.key}</dt>
+                      <dd className="font-medium text-ink">{attr.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
               {product.tags.length > 0 && (
                 <div className="mt-4 flex flex-wrap gap-1.5 border-t border-line pt-3">
                   {product.tags.map((tag) => (

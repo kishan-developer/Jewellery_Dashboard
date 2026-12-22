@@ -31,6 +31,7 @@ import {
   StockTransfersView,
 } from "@/components/InventoryModules";
 import { HomeBannersManager } from "@/components/HomeBannersManager";
+import { HomeSectionsManager } from "@/components/HomeSectionsManager";
 import {
   BarcodeManagementView,
   CategoriesView,
@@ -75,6 +76,7 @@ const moduleRenderers: Record<string, () => ReactNode> = {
   // Jewellery Management
   categories: () => <CategoriesView />,
   collections: () => <CollectionsView />,
+  "home-page": () => <HomeSectionsManager />,
   "home-banners": () => <HomeBannersManager />,
   "product-attributes": () => <ProductAttributesView />,
   "barcode-management": () => <BarcodeManagementView />,

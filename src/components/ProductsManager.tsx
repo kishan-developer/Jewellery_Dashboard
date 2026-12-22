@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BarList, DonutChart } from "@/components/charts";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
+import { isAuthenticated, productsApi, useAuthSession } from "@/lib/apiClient";
 import { formatCompact, formatNumber, formatPercent, formatPrice } from "@/lib/format";
 import {
   categoryOptions,
   deleteManagedProduct,
   type ManagedProduct,
   resetManagedProducts,
+  syncManagedProductsFromBackend,
   useManagedProducts,
 } from "@/lib/productStore";
 
@@ -21,20 +23,102 @@ const priceBands = [
 ];
 
 export function ProductsManager() {
+  const auth = useAuthSession();
   const items = useManagedProducts();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState<"all" | "bestseller" | "new" | "sale">("all");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const cat = params.get("category")?.trim().toLowerCase();
+        if (cat) setCategoryFilter(cat);
+      } catch {
+        // Ignore query parse failures
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const dynamicCategoryOptions = useMemo(() => {
+    const map = new Map(categoryOptions.map((c) => [c.slug as string, c.label]));
+    for (const p of items) {
+      const slug = String(p.category || "").toLowerCase();
+      if (slug && !map.has(slug)) {
+        map.set(slug, p.categoryLabel || slug);
+      }
+    }
+    return Array.from(map.entries()).map(([slug, label]) => ({ slug, label }));
+  }, [items]);
 
   const showNotice = (message: string) => {
     setNotice(message);
     setTimeout(() => setNotice(null), 3500);
   };
 
-  const handleDelete = (product: ManagedProduct) => {
+  useEffect(() => {
+    if (!auth) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setSyncing(true);
+      setDbError(null);
+      return syncManagedProductsFromBackend()
+        .catch((err) => {
+          if (!active) return;
+          setDbError(err instanceof Error ? err.message : "Could not load products from MongoDB.");
+        })
+        .finally(() => {
+          if (active) setSyncing(false);
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [auth]);
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    setDbError(null);
+    try {
+      const synced = await syncManagedProductsFromBackend();
+      showNotice(`Synced ${synced.length} product(s) from MongoDB`);
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : "Could not sync products from MongoDB.");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleDelete = async (product: ManagedProduct) => {
+    setDbError(null);
+    if (isAuthenticated() && product.isDatabaseBacked) {
+      setDeletingId(product.id);
+      try {
+        await productsApi.remove(product.id);
+        deleteManagedProduct(product.id);
+        setPendingDeleteId(null);
+        showNotice(`Deleted "${product.name}" from database`);
+      } catch (err) {
+        setDbError(err instanceof Error ? err.message : `Failed to delete "${product.name}".`);
+        setPendingDeleteId(null);
+      } finally {
+        setDeletingId(null);
+      }
+      return;
+    }
     deleteManagedProduct(product.id);
     setPendingDeleteId(null);
     showNotice(`Deleted "${product.name}"`);
@@ -97,16 +181,27 @@ export function ProductsManager() {
       <PageHeader
         title="Products"
         subtitle="Manage jewellery designs, multi-image galleries, bullion pricing, and vault inventory"
-        badge={`${stats.count} designs`}
+        badge={auth ? (syncing ? "Syncing MongoDB…" : `${stats.count} in MongoDB`) : `${stats.count} designs`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleReset}
-              className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink"
-            >
-              Reset Demo
-            </button>
+            {auth ? (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={handleSyncNow}
+                className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink disabled:opacity-50"
+              >
+                {syncing ? "Syncing…" : "Refresh DB"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink"
+              >
+                Reset Demo
+              </button>
+            )}
             <Link
               href="/products/new"
               className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-dark"
@@ -116,6 +211,18 @@ export function ProductsManager() {
           </div>
         }
       />
+
+      {dbError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800"
+        >
+          <span>{dbError}</span>
+          <button type="button" onClick={() => setDbError(null)} className="text-rose-700 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
@@ -161,7 +268,7 @@ export function ProductsManager() {
             className="h-9 rounded-xl border border-line bg-white px-3 text-xs outline-none focus:border-primary"
           >
             <option value="all">All Categories</option>
-            {categoryOptions.map((cat) => (
+            {dynamicCategoryOptions.map((cat) => (
               <option key={cat.slug} value={cat.slug}>
                 {cat.label}
               </option>
@@ -250,6 +357,9 @@ export function ProductsManager() {
                               </Link>
                               {product.isBestseller && <Badge tone="gold">Bestseller</Badge>}
                               {product.isNew && <Badge tone="green">New</Badge>}
+                              {product.variants && product.variants.length > 0 && (
+                                <Badge tone="slate">{product.variants.length} variants</Badge>
+                              )}
                             </div>
                             <p className="mt-0.5 font-mono text-[11px] text-muted">
                               {product.sku} · {product.huid}
@@ -293,10 +403,11 @@ export function ProductsManager() {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              disabled={deletingId === product.id}
                               onClick={() => handleDelete(product)}
-                              className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700"
+                              className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                             >
-                              Confirm
+                              {deletingId === product.id ? "Deleting…" : "Confirm"}
                             </button>
                             <button
                               type="button"
