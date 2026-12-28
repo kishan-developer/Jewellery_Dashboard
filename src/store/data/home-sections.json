@@ -1,0 +1,347 @@
+{
+  "sections": [
+    {
+      "id": "hero",
+      "label": "Hero Banner Carousel",
+      "enabled": true
+    },
+    {
+      "id": "quick_links",
+      "label": "Quick Category Strip",
+      "enabled": true
+    },
+    {
+      "id": "shop_by_category",
+      "label": "Shop by Category Grid",
+      "enabled": true
+    },
+    {
+      "id": "promos",
+      "label": "Dual Promotional Cards",
+      "enabled": true
+    },
+    {
+      "id": "featured_collections",
+      "label": "Signature Collections",
+      "enabled": true
+    },
+    {
+      "id": "bestsellers",
+      "label": "Bestsellers Row",
+      "enabled": true
+    },
+    {
+      "id": "shop_by_price",
+      "label": "Shop by Price Bands",
+      "enabled": true
+    },
+    {
+      "id": "new_arrivals",
+      "label": "New Arrivals Row",
+      "enabled": true
+    },
+    {
+      "id": "bridal_collections",
+      "label": "Bridal & Heritage Showcase",
+      "enabled": true
+    },
+    {
+      "id": "campaign_banners",
+      "label": "Campaign Banner Slider",
+      "enabled": true
+    },
+    {
+      "id": "testimonials",
+      "label": "Customer Video Stories",
+      "enabled": true
+    },
+    {
+      "id": "view_all_cta",
+      "label": "View All Collection Banner",
+      "enabled": true
+    },
+    {
+      "id": "advantages",
+      "label": "Brand Advantages Strip",
+      "enabled": true
+    },
+    {
+      "id": "faqs",
+      "label": "Frequently Asked Questions",
+      "enabled": true
+    }
+  ],
+  "shopByCategory": {
+    "title": "Shop by category",
+    "subtitle": "Find the piece that fits the moment",
+    "columns": 4
+  },
+  "promos": [
+    {
+      "id": "promo-1",
+      "eyebrow": "For every day",
+      "title": "Gold studs & hoops",
+      "href": "/products?category=earrings",
+      "background": "from-[#ebeae4] to-[#cfcdbf]",
+      "enabled": true
+    },
+    {
+      "id": "promo-2",
+      "eyebrow": "Say it with gold",
+      "title": "Rings worth celebrating",
+      "href": "/products?category=rings",
+      "background": "from-[#f3e7d3] to-[#e2cba4]",
+      "enabled": true
+    }
+  ],
+  "featuredCollections": {
+    "eyebrow": "Dhammawat Jewellers Collections",
+    "title": "Signature Collections",
+    "items": [
+      {
+        "id": "swarna",
+        "name": "",
+        "tagline": "Heirloom 22K gold pieces, crafted to shine every day.",
+        "href": "/products?collection=bestsellers",
+        "image": "/categorys/Necklaces.jpeg",
+        "productSlugs": [
+          "bn18-2",
+          "create-a-new-jew",
+          "lr18-74"
+        ]
+      },
+      {
+        "id": "noor",
+        "name": "",
+        "tagline": "Hand-worked filigree & festive gold, shaped by artisans.",
+        "href": "/products?collection=new",
+        "image": "/categorys/Earrings_3.jpeg",
+        "productSlugs": [
+          "noor-gold-jhumka-earrings",
+          "meera-layered-gold-chain",
+          "luna-braided-gold-ring"
+        ]
+      }
+    ]
+  },
+  "bestsellers": {
+    "title": "Bestsellers",
+    "subtitle": "The pieces our customers love most",
+    "href": "/products?collection=bestsellers",
+    "limit": 8
+  },
+  "shopByPrice": {
+    "title": "Shop by price",
+    "subtitle": "Something special for every budget",
+    "items": [
+      {
+        "label": "Under ₹30,000",
+        "href": "/products?max=30000"
+      },
+      {
+        "label": "₹30,000 – ₹60,000",
+        "href": "/products?min=30000&max=60000"
+      },
+      {
+        "label": "₹60,000 – ₹1,00,000",
+        "href": "/products?min=60000&max=100000"
+      },
+      {
+        "label": "Above ₹1,00,000",
+        "href": "/products?min=100000"
+      }
+    ]
+  },
+  "newArrivals": {
+    "title": "New arrivals",
+    "subtitle": "Fresh from the workshop",
+    "href": "/products?collection=new",
+    "limit": 8
+  },
+  "bridalCollections": {
+    "eyebrow": "Dhammawat Jewellers Collections",
+    "title": "Signature Collections",
+    "items": [
+      {
+        "id": "signature-3",
+        "name": "",
+        "tagline": "Statement bridal & festive gold, handcrafted to be treasured.",
+        "href": "/products?category=necklaces",
+        "image": "/Signature_Collections_3.jpeg",
+        "productSlugs": [
+          "heirloom-gold-bead-necklace",
+          "meera-layered-gold-chain",
+          "celeste-gold-coin-pendant"
+        ]
+      },
+      {
+        "id": "signature-4",
+        "name": "",
+        "tagline": "Sculpted bangles, rings & heirloom accents in hallmarked gold.",
+        "href": "/products?category=bracelets",
+        "image": "/Signature_Collections_4.jpeg",
+        "productSlugs": [
+          "eterna-gold-link-bracelet",
+          "kiara-twist-bangle",
+          "rosa-filigree-gold-ring"
+        ]
+      }
+    ]
+  },
+  "campaignBanners": [
+    {
+      "id": "campaign-1",
+      "href": "/products?collection=bestsellers",
+      "image": "/Banners/a5.jpeg",
+      "alt": "Handcrafted gold jewellery campaign banner 1"
+    },
+    {
+      "id": "campaign-2",
+      "href": "/products?category=necklaces",
+      "image": "/Banners/a6.jpeg",
+      "alt": "Gold necklaces campaign banner 2"
+    },
+    {
+      "id": "campaign-3",
+      "href": "/products?category=rings",
+      "image": "/Banners/a7.jpeg",
+      "alt": "Gold rings campaign banner 3"
+    },
+    {
+      "id": "campaign-4",
+      "href": "/products?category=earrings",
+      "image": "/Banners/a8.jpeg",
+      "alt": "Gold earrings campaign banner 4"
+    },
+    {
+      "id": "campaign-5",
+      "href": "/products?collection=new",
+      "image": "/Banners/a9.jpeg",
+      "alt": "New arrivals campaign banner 5"
+    }
+  ],
+  "testimonials": {
+    "title": "Customer stories",
+    "subtitle": "Real moments, shared by our customers",
+    "items": [
+      {
+        "id": "t-1",
+        "name": "Priya S.",
+        "location": "Mumbai",
+        "quote": "The band is even more beautiful in person. I haven't taken it off since.",
+        "productSlug": "aria-classic-gold-band",
+        "rating": 5,
+        "video": "/v1.mp4",
+        "poster": null,
+        "background": "from-[#e2cba4] to-[#8a6a39]"
+      },
+      {
+        "id": "t-2",
+        "name": "Ananya R.",
+        "location": "Bengaluru",
+        "quote": "Bought the studs for my mother's birthday and she wears them every single day.",
+        "productSlug": "stella-gold-ball-studs",
+        "rating": 5,
+        "video": "/v2.mp4",
+        "poster": null,
+        "background": "from-[#cfcdbf] to-[#6f675c]"
+      },
+      {
+        "id": "t-3",
+        "name": "Meher K.",
+        "location": "Delhi",
+        "quote": "The pendant arrived beautifully packed and right on time for our anniversary.",
+        "productSlug": "celeste-gold-coin-pendant",
+        "rating": 5,
+        "video": "/v3.mp4",
+        "poster": null,
+        "background": "from-[#dcc7bd] to-[#8c6f63]"
+      },
+      {
+        "id": "t-4",
+        "name": "Ritika J.",
+        "location": "Ahmedabad",
+        "quote": "My link bracelet gets compliments everywhere. The finish is flawless.",
+        "productSlug": "eterna-gold-link-bracelet",
+        "rating": 5,
+        "video": "/v4.mp4",
+        "poster": null,
+        "background": "from-[#d9c19a] to-[#7a5f33]"
+      },
+      {
+        "id": "t-5",
+        "name": "Sana M.",
+        "location": "Hyderabad",
+        "quote": "Lightweight hoops that I can wear from work to dinner. Exactly what I wanted.",
+        "productSlug": "ivy-gold-hoops",
+        "rating": 4,
+        "video": null,
+        "poster": null,
+        "background": "from-[#e6d5cc] to-[#a8824a]"
+      }
+    ]
+  },
+  "viewAllCta": {
+    "eyebrow": "",
+    "title": "View All Collection",
+    "description": "Browse every ring, necklace, earring and bracelet in one place.",
+    "ctaLabel": "View all",
+    "href": "/products",
+    "backgroundImage": "https://res.cloudinary.com/tlqfsgev/image/upload/v1797844101/jewellery/banners/e2-62a0cff874c6.jpg"
+  },
+  "advantages": {
+    "title": "The Dhammawat Jewellers advantage",
+    "items": [
+      {
+        "title": "15-Day Returns",
+        "text": "Not quite right? Return it, no questions asked.",
+        "image": "https://res.cloudinary.com/tlqfsgev/image/upload/v1797844030/jewellery/banners/br18-35-cc889eb882f8.jpg"
+      },
+      {
+        "title": "Free Shipping",
+        "text": "Fully insured delivery to your door.",
+        "image": "https://res.cloudinary.com/tlqfsgev/image/upload/v1797844041/jewellery/banners/img-5141-aaaeb26e6c05.png"
+      },
+      {
+        "title": "BIS Hallmarked",
+        "text": "Every gold piece is hallmarked for purity.",
+        "image": "https://res.cloudinary.com/tlqfsgev/image/upload/v1797844038/jewellery/banners/h6-b5e61eee8248.jpg"
+      },
+      {
+        "title": "Handcrafted Designs",
+        "text": "Finished by hand by skilled goldsmiths.",
+        "image": "https://res.cloudinary.com/tlqfsgev/image/upload/v1797844051/jewellery/banners/img-20261214-wa9812-27fddcfba966.jpg"
+      }
+    ]
+  },
+  "faqs": {
+    "title": "Frequently asked questions",
+    "subtitle": "Still have a question? Write to us.",
+    "items": [
+      {
+        "question": "Is your gold jewellery hallmarked?",
+        "answer": "Yes. Every gold piece carries a BIS hallmark certifying its purity, and the hallmark details are listed on your invoice."
+      },
+      {
+        "question": "How long does delivery take?",
+        "answer": "Ready-to-ship pieces are dispatched within 2 working days and usually arrive in 3–7 working days. Shipping is free and fully insured on every order."
+      },
+      {
+        "question": "What is your return policy?",
+        "answer": "You can return any unworn piece in its original packaging within 15 days of delivery for a full refund. Customised and engraved pieces are not eligible for return."
+      },
+      {
+        "question": "How do I find my ring size?",
+        "answer": "Measure the inner diameter of a ring that fits you well, or wrap a strip of paper around your finger and measure its length. Contact us if you would like help choosing a size."
+      },
+      {
+        "question": "Which payment methods do you accept?",
+        "answer": "We accept UPI, credit and debit cards, net banking and EMI on eligible cards. All payments are processed over a secure connection."
+      },
+      {
+        "question": "How should I care for my jewellery?",
+        "answer": "Store each piece separately in a soft pouch, keep it away from perfume and chemicals, and clean it gently with a soft cloth. We recommend a professional clean once a year."
+      }
+    ]
+  }
+}

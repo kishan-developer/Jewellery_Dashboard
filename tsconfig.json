@@ -20,7 +20,7 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
-      "@store/*": ["../FrontEnd/src/*"]
+      "@store/*": ["./src/store/*"]
     }
   },
   "include": [

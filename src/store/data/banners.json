@@ -1,0 +1,57 @@
+[
+  {
+    "id": "banner-1",
+    "eyebrow": "The Signature Collection",
+    "title": "Jewellery made to be treasured",
+    "text": "Fine hallmarked gold for everyday elegance.",
+    "cta": "Shop the collection",
+    "href": "/products",
+    "background": "from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]",
+    "image": "/Banners/Banner_1.jpeg",
+    "active": true
+  },
+  {
+    "id": "banner-2",
+    "eyebrow": "Just In",
+    "title": "New arrivals for the season",
+    "text": "Fresh designs in yellow and rose gold.",
+    "cta": "Explore new arrivals",
+    "href": "/products?collection=new",
+    "background": "from-[#f1e9e4] via-[#e6d5cc] to-[#d3b9ad]",
+    "image": "/Banners/a3.jpeg",
+    "active": true
+  },
+  {
+    "id": "banner-3",
+    "eyebrow": "Most Loved",
+    "title": "Bestsellers our customers adore",
+    "text": "Bands, studs and link bracelets that never go out of style.",
+    "cta": "Shop bestsellers",
+    "href": "/products?collection=bestsellers",
+    "background": "from-[#ebeae4] via-[#dddbcf] to-[#c6c3b2]",
+    "image": "/Banners/a1.jpeg",
+    "active": true
+  },
+  {
+    "id": "banner-4",
+    "eyebrow": "Bridal & Festive",
+    "title": "Handcrafted gold necklaces",
+    "text": "Timeless 22K gold pieces shaped by master artisans.",
+    "cta": "Shop necklaces",
+    "href": "/products?category=necklaces",
+    "background": "from-[#f4ead9] via-[#e8d5b3] to-[#d9c19a]",
+    "image": "/Banners/a7.jpeg",
+    "active": true
+  },
+  {
+    "id": "banner-5",
+    "eyebrow": "Everyday Luxury",
+    "title": "Earrings & bracelets that shine",
+    "text": "BIS hallmarked designs crafted for every moment.",
+    "cta": "Shop earrings",
+    "href": "/products?category=earrings",
+    "background": "from-[#f3e7d3] via-[#e6d5cc] to-[#cfcdbf]",
+    "image": "/Banners/a8.jpeg",
+    "active": true
+  }
+]

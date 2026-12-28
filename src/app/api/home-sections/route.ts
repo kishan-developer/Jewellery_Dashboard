@@ -1,17 +1,28 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { access, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireDashboardPermission } from "@/lib/serverAuth";
 import { normalizeHomeConfig } from "@store/lib/homeConfig";
 
 const FRONTEND_DIR = path.resolve(process.cwd(), "..", "FrontEnd");
-const HOME_SECTIONS_FILE = path.join(FRONTEND_DIR, "src", "data", "home-sections.json");
+const FRONTEND_HOME_SECTIONS_FILE = path.join(FRONTEND_DIR, "src", "data", "home-sections.json");
+const LOCAL_HOME_SECTIONS_FILE = path.join(process.cwd(), "src", "store", "data", "home-sections.json");
+
+async function resolveHomeSectionsFile(): Promise<string> {
+  try {
+    await access(/*turbopackIgnore: true*/ FRONTEND_HOME_SECTIONS_FILE);
+    return FRONTEND_HOME_SECTIONS_FILE;
+  } catch {
+    return LOCAL_HOME_SECTIONS_FILE;
+  }
+}
 
 async function listMediaLibrary(): Promise<string[]> {
   const dirs = [
     { fsPath: path.join(FRONTEND_DIR, "public", "Banners"), prefix: "/Banners" },
     { fsPath: path.join(FRONTEND_DIR, "public", "categorys"), prefix: "/categorys" },
     { fsPath: path.join(FRONTEND_DIR, "public"), prefix: "" },
+    { fsPath: path.join(process.cwd(), "public", "Banners"), prefix: "/Banners" },
   ];
   const collected: string[] = [];
   for (const dir of dirs) {
@@ -30,7 +41,8 @@ async function listMediaLibrary(): Promise<string[]> {
 
 export async function GET() {
   try {
-    const [raw, library] = await Promise.all([readFile(HOME_SECTIONS_FILE, "utf8"), listMediaLibrary()]);
+    const file = await resolveHomeSectionsFile();
+    const [raw, library] = await Promise.all([readFile(/*turbopackIgnore: true*/ file, "utf8"), listMediaLibrary()]);
     const parsed = JSON.parse(raw) as unknown;
     return NextResponse.json(
       { config: normalizeHomeConfig(parsed), library },
@@ -51,7 +63,14 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Invalid homepage config payload" }, { status: 400 });
     }
     const normalized = normalizeHomeConfig(body.config);
-    await writeFile(HOME_SECTIONS_FILE, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
+    const serialized = `${JSON.stringify(normalized, null, 2)}\n`;
+    await writeFile(/*turbopackIgnore: true*/ LOCAL_HOME_SECTIONS_FILE, serialized, "utf8").catch(() => {});
+    try {
+      await access(/*turbopackIgnore: true*/ FRONTEND_HOME_SECTIONS_FILE);
+      await writeFile(/*turbopackIgnore: true*/ FRONTEND_HOME_SECTIONS_FILE, serialized, "utf8");
+    } catch {
+      // Standalone Dashboard deployment without sibling FrontEnd directory
+    }
     const library = await listMediaLibrary();
     return NextResponse.json({ config: normalized, library });
   } catch {

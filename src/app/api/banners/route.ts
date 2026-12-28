@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { access, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireDashboardPermission } from "@/lib/serverAuth";
@@ -19,24 +19,41 @@ export type BannerSlide = {
 };
 
 const FRONTEND_DIR = path.resolve(process.cwd(), "..", "FrontEnd");
-const BANNERS_FILE = path.join(FRONTEND_DIR, "src", "data", "banners.json");
+const FRONTEND_BANNERS_FILE = path.join(FRONTEND_DIR, "src", "data", "banners.json");
+const LOCAL_BANNERS_FILE = path.join(process.cwd(), "src", "store", "data", "banners.json");
 const FRONTEND_BANNERS_DIR = path.join(FRONTEND_DIR, "public", "Banners");
+const LOCAL_BANNERS_DIR = path.join(process.cwd(), "public", "Banners");
+
+async function resolveBannersFile(): Promise<string> {
+  try {
+    await access(/*turbopackIgnore: true*/ FRONTEND_BANNERS_FILE);
+    return FRONTEND_BANNERS_FILE;
+  } catch {
+    return LOCAL_BANNERS_FILE;
+  }
+}
 
 async function listBannerImages(): Promise<string[]> {
-  try {
-    const files = await readdir(FRONTEND_BANNERS_DIR);
-    return files
-      .filter((name) => /\.(jpe?g|png|webp|avif)$/i.test(name))
-      .sort()
-      .map((name) => `/Banners/${name}`);
-  } catch {
-    return [];
+  const dirs = [FRONTEND_BANNERS_DIR, LOCAL_BANNERS_DIR];
+  const collected = new Set<string>();
+  for (const dir of dirs) {
+    try {
+      const files = await readdir(/*turbopackIgnore: true*/ dir);
+      files
+        .filter((name) => /\.(jpe?g|png|webp|avif)$/i.test(name))
+        .sort()
+        .forEach((name) => collected.add(`/Banners/${name}`));
+    } catch {
+      // Ignore missing directories
+    }
   }
+  return Array.from(collected);
 }
 
 export async function GET() {
   try {
-    const [raw, library] = await Promise.all([readFile(BANNERS_FILE, "utf8"), listBannerImages()]);
+    const file = await resolveBannersFile();
+    const [raw, library] = await Promise.all([readFile(/*turbopackIgnore: true*/ file, "utf8"), listBannerImages()]);
     const slides = JSON.parse(raw) as BannerSlide[];
     return NextResponse.json({ slides, library }, { headers: { "Cache-Control": "no-store" } });
   } catch {
@@ -69,7 +86,14 @@ export async function PUT(request: Request) {
       active: Boolean(slide.active),
     }));
 
-    await writeFile(BANNERS_FILE, `${JSON.stringify(sanitized, null, 2)}\n`, "utf8");
+    const serialized = `${JSON.stringify(sanitized, null, 2)}\n`;
+    await writeFile(/*turbopackIgnore: true*/ LOCAL_BANNERS_FILE, serialized, "utf8").catch(() => {});
+    try {
+      await access(/*turbopackIgnore: true*/ FRONTEND_BANNERS_FILE);
+      await writeFile(/*turbopackIgnore: true*/ FRONTEND_BANNERS_FILE, serialized, "utf8");
+    } catch {
+      // Standalone Dashboard deployment without sibling FrontEnd directory
+    }
     const library = await listBannerImages();
     return NextResponse.json({ slides: sanitized, library });
   } catch {

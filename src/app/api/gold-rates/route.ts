@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireDashboardPermission } from "@/lib/serverAuth";
@@ -7,11 +7,22 @@ import type { GoldRatesConfig, OtherMetalCategory, OtherMetalRate, OtherMetalRat
 const VALID_OTHER_CATEGORIES = new Set<OtherMetalCategory>(["diamond", "silver", "stone", "platinum", "custom"]);
 const VALID_OTHER_UNITS = new Set<OtherMetalRateUnit>(["per_10g", "per_gram", "per_carat", "per_piece"]);
 
-const RATES_FILE = path.resolve(process.cwd(), "..", "FrontEnd", "src", "data", "gold-rates.json");
+const FRONTEND_RATES_FILE = path.resolve(process.cwd(), "..", "FrontEnd", "src", "data", "gold-rates.json");
+const LOCAL_RATES_FILE = path.join(process.cwd(), "src", "store", "data", "gold-rates.json");
+
+async function resolveRatesFile(): Promise<string> {
+  try {
+    await access(/*turbopackIgnore: true*/ FRONTEND_RATES_FILE);
+    return FRONTEND_RATES_FILE;
+  } catch {
+    return LOCAL_RATES_FILE;
+  }
+}
 
 export async function GET() {
   try {
-    const raw = await readFile(RATES_FILE, "utf8");
+    const file = await resolveRatesFile();
+    const raw = await readFile(/*turbopackIgnore: true*/ file, "utf8");
     const data = JSON.parse(raw) as GoldRatesConfig;
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch {
@@ -49,7 +60,8 @@ export async function PUT(request: Request) {
 
     let existing: GoldRatesConfig | null = null;
     try {
-      const raw = await readFile(RATES_FILE, "utf8");
+      const file = await resolveRatesFile();
+      const raw = await readFile(/*turbopackIgnore: true*/ file, "utf8");
       existing = JSON.parse(raw) as GoldRatesConfig;
     } catch {
       existing = null;
@@ -110,7 +122,15 @@ export async function PUT(request: Request) {
       ].slice(0, 30),
     };
 
-    await writeFile(RATES_FILE, `${JSON.stringify(nextConfig, null, 2)}\n`, "utf8");
+    await writeFile(/*turbopackIgnore: true*/ LOCAL_RATES_FILE, `${JSON.stringify(nextConfig, null, 2)}\n`, "utf8").catch(
+      () => {},
+    );
+    try {
+      await access(/*turbopackIgnore: true*/ FRONTEND_RATES_FILE);
+      await writeFile(/*turbopackIgnore: true*/ FRONTEND_RATES_FILE, `${JSON.stringify(nextConfig, null, 2)}\n`, "utf8");
+    } catch {
+      // Standalone Dashboard deployment without sibling FrontEnd directory
+    }
     return NextResponse.json(nextConfig);
   } catch {
     return NextResponse.json({ error: "Unable to save gold rates" }, { status: 500 });

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { requireDashboardPermission } from "@/lib/serverAuth";
@@ -47,14 +47,20 @@ export async function POST(request: Request) {
       .slice(0, 40);
     const filename = `${baseName || "Banner"}_${Date.now()}${ext}`;
 
-    const frontendDir = path.resolve(process.cwd(), "..", "FrontEnd", "public", "Banners");
+    const frontendRoot = path.resolve(process.cwd(), "..", "FrontEnd");
+    const frontendDir = path.join(frontendRoot, "public", "Banners");
     const dashboardDir = path.join(process.cwd(), "public", "Banners");
 
-    await Promise.all([mkdir(frontendDir, { recursive: true }), mkdir(dashboardDir, { recursive: true })]);
-    await Promise.all([
-      writeFile(path.join(frontendDir, filename), buffer),
-      writeFile(path.join(dashboardDir, filename), buffer),
-    ]);
+    await mkdir(/*turbopackIgnore: true*/ dashboardDir, { recursive: true });
+    await writeFile(/*turbopackIgnore: true*/ path.join(dashboardDir, filename), buffer);
+
+    try {
+      await access(/*turbopackIgnore: true*/ frontendRoot);
+      await mkdir(/*turbopackIgnore: true*/ frontendDir, { recursive: true });
+      await writeFile(/*turbopackIgnore: true*/ path.join(frontendDir, filename), buffer);
+    } catch {
+      // Standalone Dashboard deployment without sibling FrontEnd directory
+    }
 
     return NextResponse.json({ image: `/Banners/${filename}` });
   } catch {

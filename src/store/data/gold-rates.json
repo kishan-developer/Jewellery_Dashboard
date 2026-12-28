@@ -1,0 +1,105 @@
+{
+  "city": "Lucknow",
+  "gold24kPer10g": 130550,
+  "gold18kPer10g": 94950,
+  "gold14kPer10g": 73850,
+  "otherMetals": [
+    {
+      "id": "silver-999",
+      "category": "silver",
+      "name": "999 Fine Silver",
+      "unit": "per_10g",
+      "rate": 1200
+    },
+    {
+      "id": "diamond-vvs-ef",
+      "category": "diamond",
+      "name": "Natural Diamond (VVS-EF)",
+      "unit": "per_carat",
+      "rate": 65000
+    },
+    {
+      "id": "stone-emerald",
+      "category": "stone",
+      "name": "Natural Emerald Stone",
+      "unit": "per_carat",
+      "rate": 18000
+    }
+  ],
+  "updatedBy": "Administrator",
+  "updatedAt": "2026-12-21T09:21:53.987Z",
+  "history": [
+    {
+      "date": "21 Dec 2026, 02:51 PM",
+      "gold24kPer10g": 130550,
+      "gold18kPer10g": 94950,
+      "gold14kPer10g": 73850,
+      "otherMetals": [
+        {
+          "id": "silver-999",
+          "category": "silver",
+          "name": "999 Fine Silver",
+          "unit": "per_10g",
+          "rate": 1200
+        },
+        {
+          "id": "diamond-vvs-ef",
+          "category": "diamond",
+          "name": "Natural Diamond (VVS-EF)",
+          "unit": "per_carat",
+          "rate": 65000
+        },
+        {
+          "id": "stone-emerald",
+          "category": "stone",
+          "name": "Natural Emerald Stone",
+          "unit": "per_carat",
+          "rate": 18000
+        }
+      ],
+      "updatedBy": "Administrator"
+    },
+    {
+      "date": "02 Dec 2026, 05:08 pm",
+      "gold24kPer10g": 130550,
+      "gold18kPer10g": 94950,
+      "gold14kPer10g": 73850,
+      "updatedBy": "Kishan Dhammawat"
+    },
+    {
+      "date": "02 Dec 2026, 05:08 pm",
+      "gold24kPer10g": 126600,
+      "gold18kPer10g": 94950,
+      "gold14kPer10g": 73850,
+      "updatedBy": "Kishan Dhammawat"
+    },
+    {
+      "date": "02 Dec 2026, 04:58 pm",
+      "gold24kPer10g": 126600,
+      "gold18kPer10g": 94950,
+      "gold14kPer10g": 73850,
+      "updatedBy": "Kishan Dhammawat"
+    },
+    {
+      "date": "2026-12-02 10:30 AM",
+      "gold24kPer10g": 126600,
+      "gold18kPer10g": 94950,
+      "gold14kPer10g": 73850,
+      "updatedBy": "Kishan Dhammawat"
+    },
+    {
+      "date": "2026-12-01 10:30 AM",
+      "gold24kPer10g": 125900,
+      "gold18kPer10g": 94425,
+      "gold14kPer10g": 73442,
+      "updatedBy": "Kishan Dhammawat"
+    },
+    {
+      "date": "2026-11-30 10:30 AM",
+      "gold24kPer10g": 125450,
+      "gold18kPer10g": 94088,
+      "gold14kPer10g": 73179,
+      "updatedBy": "Rajesh Verma"
+    }
+  ]
+}
