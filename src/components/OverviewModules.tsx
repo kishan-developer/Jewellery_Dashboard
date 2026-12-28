@@ -5,7 +5,7 @@ import { AreaChart, BarList, ColumnChart, DonutChart } from "@/components/charts
 import { OrdersTable } from "@/components/OrdersTable";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { categorySales, cities, funnel, monthly, orders, periodLabel, productSales, totals, trafficSources } from "@/lib/analytics";
-import { analyticsApi, auditApi, notificationsApi, useAuthSession } from "@/lib/apiClient";
+import { analyticsApi, auditApi, notificationsApi, ordersApi, useAuthSession } from "@/lib/apiClient";
 import { auditLogsData, branchesData, notificationsData } from "@/lib/dashboardData";
 import { formatCompact, formatNumber, formatPercent, formatPrice } from "@/lib/format";
 
@@ -103,34 +103,92 @@ export function BusinessAnalyticsView() {
 }
 
 export function DailySalesOverviewView() {
+  const auth = useAuthSession();
+  const [liveOrders, setLiveOrders] = useState<Record<string, unknown>[] | null>(null);
+
+  useEffect(() => {
+    if (!auth) return;
+    let active = true;
+    ordersApi
+      .list("?limit=100")
+      .then((res) => {
+        if (active) setLiveOrders(Array.isArray(res.items) ? res.items : []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [auth]);
+
   const todaysOrders = orders.slice(0, 8);
-  const todaysTotal = todaysOrders.reduce((acc, o) => acc + o.total, 0);
+  const usingLive = Boolean(auth && liveOrders && liveOrders.length > 0);
+  const liveActive = (liveOrders ?? []).filter((o) => o.status !== "Cancelled" && o.status !== "Returned");
+  const todaysTotal = usingLive
+    ? liveActive.slice(0, 12).reduce((sum, o) => sum + Number(o.grandTotal ?? 0), 0)
+    : todaysOrders.reduce((acc, o) => acc + o.total, 0);
+
+  const totalGoldGrams = usingLive
+    ? liveActive.slice(0, 12).reduce((sum, o) => {
+        const lines = Array.isArray(o.lines) ? (o.lines as Record<string, unknown>[]) : [];
+        return sum + lines.reduce((ls, l) => ls + Number(l.netWeight ?? 0) * Number(l.quantity ?? 1), 0);
+      }, 0)
+    : 68.4;
+
+  const liveTopItems = (() => {
+    if (!usingLive) {
+      return productSales.slice(0, 5).map((item) => ({
+        label: item.product.name,
+        value: item.revenue,
+        note: `${item.units} pcs`,
+      }));
+    }
+    const tally = new Map<string, { value: number; units: number }>();
+    for (const o of liveActive) {
+      const lines = Array.isArray(o.lines) ? (o.lines as Record<string, unknown>[]) : [];
+      for (const l of lines) {
+        const label = String(l.name ?? "Jewellery");
+        const prev = tally.get(label) ?? { value: 0, units: 0 };
+        tally.set(label, {
+          value: prev.value + Number(l.lineTotal ?? 0),
+          units: prev.units + Number(l.quantity ?? 1),
+        });
+      }
+    }
+    return [...tally.entries()]
+      .sort(([, a], [, b]) => b.value - a.value)
+      .slice(0, 5)
+      .map(([label, stat]) => ({ label, value: stat.value, note: `${stat.units} pcs` }));
+  })();
+
+  const invoiceCount = usingLive ? liveActive.slice(0, 12).length : todaysOrders.length;
+  const paidCount = usingLive
+    ? liveActive.filter((o) => o.paymentStatus === "Paid").length
+    : 14;
+  const convRate = usingLive && liveOrders && liveOrders.length > 0
+    ? `${Math.round((paidCount / liveOrders.length) * 100)}%`
+    : "64%";
 
   return (
     <>
-      <PageHeader title="Daily Sales Overview" subtitle="Today's counter invoices, online orders & top moving designs" />
+      <PageHeader
+        title="Daily Sales Overview"
+        subtitle={usingLive ? "Live storefront & showroom orders synced from MongoDB" : "Today's counter invoices, online orders & top moving designs"}
+      />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Today's Billing" value={formatPrice(todaysTotal)} change={0.084} hint="vs yesterday" />
-        <StatCard label="Invoices Closed" value={`${todaysOrders.length}`} hint="showroom + online" />
-        <StatCard label="Gold Weight Sold" value="68.4 g" hint="22K & 18K hallmarked" />
-        <StatCard label="Walk-in Conversions" value="64%" hint="14 of 22 enquiries" />
+        <StatCard label="Recent Billing" value={formatPrice(todaysTotal)} change={0.084} hint="active orders" />
+        <StatCard label="Invoices Closed" value={`${invoiceCount}`} hint="showroom + online" />
+        <StatCard label="Metal Weight Sold" value={`${Math.round(totalGoldGrams * 100) / 100} g`} hint="hallmarked weight" />
+        <StatCard label="Paid Settlement Rate" value={convRate} hint={usingLive ? `${paidCount} paid orders` : "14 of 22 enquiries"} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <section className="card xl:col-span-2">
-          <h2 className="card-title mb-3">Today&apos;s Orders</h2>
+          <h2 className="card-title mb-3">Recent Orders</h2>
           <OrdersTable orders={todaysOrders} />
         </section>
         <Card title="Fastest Moving Pieces" subtitle="Units sold">
-          <BarList
-            data={productSales.slice(0, 5).map((item) => ({
-              label: item.product.name,
-              value: item.revenue,
-              note: `${item.units} pcs`,
-            }))}
-            format={formatCompact}
-          />
+          <BarList data={liveTopItems} format={formatCompact} />
         </Card>
       </div>
     </>

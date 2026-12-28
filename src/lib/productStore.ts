@@ -386,6 +386,7 @@ export function mapBackendProductToManaged(
         weightUnit: c.weightUnit === "ct" ? ("ct" as const) : ("g" as const),
         ratePerUnit: c.ratePerUnit != null ? Number(c.ratePerUnit) : undefined,
         price: Number(c.price ?? 0),
+        originalPrice: c.originalPrice != null ? Number(c.originalPrice) : undefined,
         isManualPriceOverride: Boolean(c.isManualPriceOverride),
         useLiveRate: Boolean(c.useLiveRate),
         makingChargeType:

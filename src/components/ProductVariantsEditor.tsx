@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { WeightInput } from "@/components/product-builder/WeightInput";
 import { formatPrice } from "@/lib/format";
+import { MAX_JEWELLERY_WEIGHT, sanitizeWeightFloat } from "@/lib/jewelleryCosting";
 import { metalPresets, type ProductVariant, type ProductVariantOption } from "@/lib/productStore";
 import { calculateJewelleryPrice, type GoldRatesInput, inferCaratFromMetal } from "@store/lib/goldPricing";
 
@@ -619,8 +621,8 @@ export function ProductVariantsEditor({
       for (let i = 1; i < lines.length; i += 1) {
         const cols = lines[i].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
         if (!cols[0]) continue;
-        const netWt = Math.max(0, Number(cols[7]) || base.netWeightGrams || 1);
-        const grossWt = Math.max(netWt, Number(cols[6]) || netWt);
+        const netWt = sanitizeWeightFloat(cols[7]) || base.netWeightGrams || 1;
+        const grossWt = Math.max(netWt, sanitizeWeightFloat(cols[6]) || netWt);
         const price = Math.max(0, Math.round(Number(cols[10]) || base.price || 0));
         const mrp = cols[11] ? Math.max(0, Math.round(Number(cols[11]) || 0)) : undefined;
         imported.push({
@@ -690,7 +692,7 @@ export function ProductVariantsEditor({
   const applyBulkEdits = () => {
     const p = bulkPrice.trim() ? Math.max(0, Math.round(Number(bulkPrice))) : null;
     const m = bulkMrp.trim() ? Math.max(0, Math.round(Number(bulkMrp))) : null;
-    const w = bulkWeight.trim() ? Math.max(0, Number(bulkWeight)) : null;
+    const w = bulkWeight.trim() ? sanitizeWeightFloat(bulkWeight) : null;
     const s = bulkStock.trim() ? Math.max(0, Math.round(Number(bulkStock))) : null;
     if (p === null && m === null && w === null && s === null) return;
 
@@ -755,7 +757,7 @@ export function ProductVariantsEditor({
               setVariantMode((m) => (m === "matrix" ? "all" : m));
               addCustomVariant();
             }}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1 rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3 py-1.5 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
           >
             <span>+ Manual Variant</span>
           </button>
@@ -767,7 +769,7 @@ export function ProductVariantsEditor({
                 setVariantMode((m) => (m === "manual" ? "all" : m));
                 addOption();
               }}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#D4AF37]/60 bg-white px-3 py-1.5 text-xs font-semibold text-[#7F5416] hover:bg-[#F7F4EC]"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3 py-1.5 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
             >
               <span>+ Auto Option</span>
             </button>
@@ -845,7 +847,7 @@ export function ProductVariantsEditor({
             <button
               type="button"
               onClick={applyCaratLanePreset}
-              className="rounded-lg border border-[#0A0A0A] bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-semibold text-[#D4AF37] transition-opacity hover:opacity-90"
+              className="rounded-lg border border-[#D4AF37]/60 bg-[#F7F4EC] px-2.5 py-1 text-[11px] font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
             >
               ✦ CaratLane Purity &amp; Colour Matrix (18K/14K × Rose/Yellow/White)
             </button>
@@ -868,13 +870,13 @@ export function ProductVariantsEditor({
       {variantMode !== "matrix" && manualVariants.length > 0 && (
         <div className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold tracking-wide text-muted uppercase">
+            <p className="text-xs font-semibold tracking-wide text-[#786D5E] uppercase">
               Manual Custom Variants ({manualVariants.length})
             </p>
             <button
               type="button"
               onClick={autoPriceAllVariants}
-              className="rounded-lg border border-primary/40 bg-tint px-2.5 py-1 text-[11px] font-semibold text-primary-dark transition-colors hover:bg-primary hover:text-white"
+              className="rounded-lg border border-[#D4AF37]/50 bg-[#F7F4EC] px-2.5 py-1 text-[11px] font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
             >
               Recalculate All from Gold Rates
             </button>
@@ -889,19 +891,19 @@ export function ProductVariantsEditor({
               <div
                 key={variant.id}
                 className={`overflow-hidden rounded-2xl border transition-colors ${
-                  variant.available ? "border-line bg-canvas/35" : "border-line bg-canvas/70 opacity-65"
+                  variant.available ? "border-[#E6DFCF] bg-[#FDFBF7]" : "border-[#E6DFCF] bg-[#F7F4EC]/70 opacity-65"
                 }`}
               >
                 {/* Variant Card Top Bar */}
-                <div className="flex flex-wrap items-center gap-2 border-b border-line bg-white px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 border-b border-[#E6DFCF] bg-white px-3.5 py-2.5">
                   <input
                     type="checkbox"
                     checked={variant.available}
                     onChange={(e) => updateCustomBullionVariant(variant.id, { available: e.target.checked })}
                     title={variant.available ? "Variant Active" : "Variant Disabled"}
-                    className="h-4 w-4 accent-primary"
+                    className="h-4 w-4 accent-[#0A0A0A]"
                   />
-                  <span className="rounded-md bg-tint px-2 py-0.5 text-[10px] font-semibold text-primary-dark uppercase">
+                  <span className="rounded-md bg-[#F7F4EC] px-2 py-0.5 text-[10px] font-semibold text-[#7F5416] uppercase">
                     #{index + 1}
                   </span>
                   <input
@@ -912,12 +914,12 @@ export function ProductVariantsEditor({
                       if (e.key === "Enter") e.preventDefault();
                     }}
                     placeholder="Variant name (e.g. 18K Rose Gold · Size 14)"
-                    className="h-8 min-w-48 flex-1 rounded-lg border border-line bg-canvas/40 px-2.5 text-xs font-semibold text-ink outline-none focus:border-primary focus:bg-white"
+                    className="h-8 min-w-48 flex-1 rounded-lg border border-[#E6DFCF] bg-[#FDFBF7] px-2.5 text-xs font-semibold text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                   />
-                  <span className="rounded-lg bg-canvas px-2.5 py-1 text-xs font-semibold text-primary-dark">
+                  <span className="rounded-lg bg-[#F7F4EC] px-2.5 py-1 text-xs font-semibold text-[#7F5416]">
                     {formatPrice(variant.price)}
                   </span>
-                  <span className="hidden text-[11px] text-muted sm:inline">
+                  <span className="hidden text-[11px] text-[#786D5E] sm:inline">
                     {variant.netWeightGrams}g · {variant.stockQty} pcs
                   </span>
 
@@ -926,14 +928,14 @@ export function ProductVariantsEditor({
                       type="button"
                       onClick={() => duplicateCustomVariant(variant)}
                       title="Duplicate variant"
-                      className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-medium text-muted hover:border-primary hover:text-ink"
+                      className="rounded-lg border border-[#E5DEC9] bg-white px-2 py-1 text-[11px] font-medium text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
                     >
                       Duplicate
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleCollapse(variant.id)}
-                      className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-medium text-muted hover:border-primary hover:text-ink"
+                      className="rounded-lg border border-[#E5DEC9] bg-white px-2 py-1 text-[11px] font-medium text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
                     >
                       {collapsed ? "Expand" : "Hide"}
                     </button>
@@ -996,6 +998,11 @@ export function ProductVariantsEditor({
                         }
                         className={variantInputCls}
                       >
+                        {!["99.9", "91.6", "75", "58.5"].includes(String(variant.purityPercentage ?? 91.6)) && (
+                          <option value={String(variant.purityPercentage)}>
+                            Custom ({variant.purityPercentage}%)
+                          </option>
+                        )}
                         <option value="99.9">24K (99.9%)</option>
                         <option value="91.6">22K (91.6%)</option>
                         <option value="75">18K (75.0%)</option>
@@ -1046,14 +1053,11 @@ export function ProductVariantsEditor({
 
                     <label className={variantLabelCls}>
                       Gross Weight (g)
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
+                      <WeightInput
                         value={variant.grossWeightGrams ?? 0}
-                        onChange={(e) =>
+                        onChange={(weight) =>
                           updateCustomBullionVariant(variant.id, {
-                            grossWeightGrams: Math.max(0, Number(e.target.value) || 0),
+                            grossWeightGrams: weight,
                           })
                         }
                         className={variantInputCls}
@@ -1062,14 +1066,11 @@ export function ProductVariantsEditor({
 
                     <label className={variantLabelCls}>
                       Net Metal Weight (g)
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
+                      <WeightInput
                         value={variant.netWeightGrams}
-                        onChange={(e) =>
+                        onChange={(weight) =>
                           updateCustomBullionVariant(variant.id, {
-                            netWeightGrams: Math.max(0, Number(e.target.value) || 0),
+                            netWeightGrams: weight,
                           })
                         }
                         className={variantInputCls}
@@ -1109,13 +1110,13 @@ export function ProductVariantsEditor({
                               price: Math.max(0, Math.round(Number(e.target.value) || 0)),
                             })
                           }
-                          className="h-9 w-full rounded-xl border border-line bg-white px-2.5 text-xs font-semibold text-ink outline-none focus:border-primary"
+                          className="h-9 w-full rounded-xl border border-[#E5DEC9] bg-white px-2.5 text-xs font-semibold text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
                         />
                         <button
                           type="button"
                           onClick={() => autoPriceSingleVariant(variant.id)}
                           title={`Apply calculated bullion price (${formatPrice(estimated)})`}
-                          className="h-9 shrink-0 rounded-xl border border-primary/40 bg-tint px-2 text-[10px] font-semibold text-primary-dark hover:bg-primary hover:text-white"
+                          className="h-9 shrink-0 rounded-xl border border-[#D4AF37]/50 bg-[#F7F4EC] px-2 text-[10px] font-semibold text-[#7F5416] hover:bg-[#EFE7D4]"
                         >
                           Calc {formatPrice(estimated)}
                         </button>
@@ -1155,12 +1156,12 @@ export function ProductVariantsEditor({
                     </label>
 
                     <div className="flex items-end pb-1.5 sm:col-span-2">
-                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#0A0A0A]">
                         <input
                           type="checkbox"
                           checked={variant.bisHallmarked ?? true}
                           onChange={(e) => updateCustomBullionVariant(variant.id, { bisHallmarked: e.target.checked })}
-                          className="h-4 w-4 accent-primary"
+                          className="h-4 w-4 accent-[#0A0A0A]"
                         />
                         BIS Hallmarked &amp; HUID Verified Variant
                       </label>
@@ -1177,7 +1178,7 @@ export function ProductVariantsEditor({
       {variantMode !== "manual" && options.length > 0 && (
         <div className="mt-5 space-y-3">
           {manualVariants.length > 0 && (
-            <p className="text-xs font-semibold tracking-wide text-muted uppercase">
+            <p className="text-xs font-semibold tracking-wide text-[#786D5E] uppercase">
               Shopify-Style Option Matrix ({options.length} {options.length === 1 ? "option" : "options"})
             </p>
           )}
@@ -1189,9 +1190,9 @@ export function ProductVariantsEditor({
             const listId = `variant-opt-names-${option.id}`;
 
             return (
-              <div key={option.id} className="rounded-2xl border border-line bg-canvas/40 p-4">
+              <div key={option.id} className="rounded-2xl border border-[#E6DFCF] bg-[#FDFBF7] p-4">
                 <div className="flex flex-wrap items-end gap-3">
-                  <label className="min-w-44 flex-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
+                  <label className="min-w-44 flex-1 text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
                     Option {idx + 1} Name
                     <input
                       type="text"
@@ -1202,7 +1203,7 @@ export function ProductVariantsEditor({
                         if (e.key === "Enter") e.preventDefault();
                       }}
                       placeholder="e.g. Purity, Ring Size, Metal Color, Gemstone..."
-                      className="mt-1.5 h-9 w-full rounded-xl border border-line bg-white px-3 text-sm font-medium text-ink outline-none focus:border-primary"
+                      className="mt-1.5 h-9 w-full rounded-xl border border-[#E5DEC9] bg-white px-3 text-sm font-medium text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
                     />
                     <datalist id={listId}>
                       {OPTION_NAME_SUGGESTIONS.map((name) => (
@@ -1217,7 +1218,7 @@ export function ProductVariantsEditor({
                       disabled={idx === 0}
                       onClick={() => moveOption(idx, -1)}
                       title="Move option up"
-                      className="h-9 rounded-xl border border-line bg-white px-2.5 text-xs text-muted hover:border-primary hover:text-ink disabled:opacity-35"
+                      className="h-9 rounded-xl border border-[#E5DEC9] bg-white px-2.5 text-xs text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A] disabled:opacity-35"
                     >
                       ↑
                     </button>
@@ -1226,7 +1227,7 @@ export function ProductVariantsEditor({
                       disabled={idx === options.length - 1}
                       onClick={() => moveOption(idx, 1)}
                       title="Move option down"
-                      className="h-9 rounded-xl border border-line bg-white px-2.5 text-xs text-muted hover:border-primary hover:text-ink disabled:opacity-35"
+                      className="h-9 rounded-xl border border-[#E5DEC9] bg-white px-2.5 text-xs text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A] disabled:opacity-35"
                     >
                       ↓
                     </button>
@@ -1241,7 +1242,7 @@ export function ProductVariantsEditor({
                 </div>
 
                 <div className="mt-3">
-                  <span className="block text-[11px] font-semibold tracking-wide text-muted uppercase">
+                  <span className="block text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
                     Option Values ({option.values.length})
                   </span>
 
@@ -1250,14 +1251,14 @@ export function ProductVariantsEditor({
                       {option.values.map((val) => (
                         <span
                           key={val}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-white px-3 py-1 text-xs font-medium text-ink shadow-xs"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/40 bg-white px-3 py-1 text-xs font-medium text-[#0A0A0A] shadow-xs"
                         >
                           <span>{val}</span>
                           <button
                             type="button"
                             onClick={() => removeOptionValue(option.id, val)}
                             aria-label={`Remove ${val}`}
-                            className="text-muted transition-colors hover:text-rose-600"
+                            className="text-[#786D5E] transition-colors hover:text-rose-600"
                           >
                             ✕
                           </button>
@@ -1278,12 +1279,12 @@ export function ProductVariantsEditor({
                         }
                       }}
                       placeholder="Type value & press Enter (or comma-separated: 22K, 18K, 14K)"
-                      className="h-9 min-w-56 flex-1 rounded-xl border border-line bg-white px-3 text-xs text-ink outline-none focus:border-primary"
+                      className="h-9 min-w-56 flex-1 rounded-xl border border-[#E5DEC9] bg-white px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
                     />
                     <button
                       type="button"
                       onClick={() => addOptionValues(option.id, draft)}
-                      className="h-9 rounded-xl border border-line bg-white px-3.5 text-xs font-semibold text-primary-dark transition-colors hover:border-primary hover:bg-tint"
+                      className="h-9 rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3.5 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
                     >
                       + Add Value
                     </button>
@@ -1291,13 +1292,13 @@ export function ProductVariantsEditor({
 
                   {suggestions.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-muted">Suggestions:</span>
+                      <span className="text-[11px] text-[#786D5E]">Suggestions:</span>
                       {suggestions.map((sug) => (
                         <button
                           key={sug}
                           type="button"
                           onClick={() => addOptionValues(option.id, sug)}
-                          className="rounded-md border border-dashed border-line bg-white/80 px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-primary hover:text-primary-dark"
+                          className="rounded-md border border-dashed border-[#E5DEC9] bg-white/80 px-2 py-0.5 text-[11px] text-[#786D5E] transition-colors hover:border-[#D4AF37] hover:text-[#7F5416]"
                         >
                           + {sug}
                         </button>
@@ -1319,10 +1320,10 @@ export function ProductVariantsEditor({
 
       {/* ── Auto-Generated Option Matrix Table ──────────────────────────────── */}
       {variantMode !== "manual" && matrixVariants.length > 0 && (
-        <div className="mt-5 rounded-2xl border border-line bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas/50 px-4 py-3">
+        <div className="mt-5 rounded-2xl border border-[#E6DFCF] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DFCF] bg-[#FCFBF7] px-4 py-3">
             <div className="text-xs">
-              <span className="font-semibold text-ink">
+              <span className="font-semibold text-[#0A0A0A]">
                 {matrixVariants.filter((v) => v.available).length}/{matrixVariants.length} active matrix variants
               </span>
             </div>
@@ -1334,13 +1335,13 @@ export function ProductVariantsEditor({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter variants..."
-                  className="h-8 w-36 rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-primary"
+                  className="h-8 w-36 rounded-lg border border-[#E5DEC9] bg-white px-2.5 text-xs outline-none focus:border-[#D4AF37]"
                 />
               )}
               <button
                 type="button"
                 onClick={autoPriceAllVariants}
-                className="h-8 rounded-lg border border-primary/40 bg-tint px-2.5 text-[11px] font-semibold text-primary-dark transition-colors hover:bg-primary hover:text-white"
+                className="h-8 rounded-lg border border-[#D4AF37]/50 bg-[#F7F4EC] px-2.5 text-[11px] font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
               >
                 Auto-Price from Gold Rates
               </button>
@@ -1349,8 +1350,8 @@ export function ProductVariantsEditor({
                 onClick={() => setShowBulkBar((prev) => !prev)}
                 className={`h-8 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
                   showBulkBar
-                    ? "border-primary bg-primary text-white"
-                    : "border-line bg-white text-ink hover:border-primary"
+                    ? "border-[#D4AF37] bg-[#F7F4EC] text-[#7F5416]"
+                    : "border-[#E5DEC9] bg-white text-[#0A0A0A] hover:border-[#D4AF37]"
                 }`}
               >
                 Bulk Edit
@@ -1359,7 +1360,7 @@ export function ProductVariantsEditor({
                 <button
                   type="button"
                   onClick={restoreAllCombinations}
-                  className="h-8 rounded-lg border border-line bg-white px-2.5 text-[11px] font-medium text-muted hover:border-primary hover:text-ink"
+                  className="h-8 rounded-lg border border-[#E5DEC9] bg-white px-2.5 text-[11px] font-medium text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
                 >
                   Restore ({expectedMatrixCount - matrixVariants.length})
                 </button>
@@ -1394,12 +1395,23 @@ export function ProductVariantsEditor({
               <label className="text-[11px] font-medium text-[#6A5F51]">
                 Set Net Wt (g)
                 <input
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={10}
                   value={bulkWeight}
-                  onChange={(e) => setBulkWeight(e.target.value)}
-                  placeholder="Leave blank"
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    if (raw === "") {
+                      setBulkWeight("");
+                      return;
+                    }
+                    if (!/^\d{0,5}(\.\d{0,3})?$/.test(raw)) return;
+                    const parsed = Number(raw);
+                    if (Number.isFinite(parsed) && parsed <= MAX_JEWELLERY_WEIGHT) {
+                      setBulkWeight(raw);
+                    }
+                  }}
+                  placeholder="e.g. 1.756"
                   className="mt-1 block h-8 w-24 rounded-lg border border-[#E5DEC9] bg-white px-2 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
                 />
               </label>
@@ -1417,7 +1429,7 @@ export function ProductVariantsEditor({
               <button
                 type="button"
                 onClick={applyBulkEdits}
-                className="h-8 rounded-lg bg-[#0A0A0A] px-3.5 text-xs font-semibold text-[#D4AF37] hover:opacity-90"
+                className="h-8 rounded-lg border border-[#D4AF37]/60 bg-[#F7F4EC] px-3.5 text-xs font-semibold text-[#7F5416] hover:bg-[#EFE7D4]"
               >
                 Apply to {filteredMatrixVariants.length} {filteredMatrixVariants.length === 1 ? "variant" : "variants"}
               </button>
@@ -1427,7 +1439,7 @@ export function ProductVariantsEditor({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[740px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-line bg-canvas/30 text-[11px] font-semibold tracking-wide text-muted uppercase">
+                <tr className="border-b border-[#E6DFCF] bg-[#FCFBF7] text-[11px] font-semibold tracking-wide text-[#786D5E] uppercase">
                   <th className="w-10 px-3 py-2.5 text-center">On</th>
                   <th className="px-3 py-2.5">Variant</th>
                   <th className="w-32 px-2 py-2.5">Price (₹)</th>
@@ -1439,11 +1451,11 @@ export function ProductVariantsEditor({
                   <th className="w-16 px-2 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className="divide-y divide-[#EFE9DA]">
                 {filteredMatrixVariants.map((variant) => (
                   <tr
                     key={variant.id}
-                    className={`transition-colors ${variant.available ? "bg-white" : "bg-canvas/50 opacity-60"}`}
+                    className={`transition-colors ${variant.available ? "bg-white" : "bg-[#FDFBF7] opacity-60"}`}
                   >
                     <td className="px-3 py-2 text-center">
                       <input
@@ -1451,18 +1463,18 @@ export function ProductVariantsEditor({
                         checked={variant.available}
                         onChange={(e) => updateVariantField(variant.id, "available", e.target.checked)}
                         title={variant.available ? "Available" : "Disabled"}
-                        className="h-3.5 w-3.5 accent-primary"
+                        className="h-3.5 w-3.5 accent-[#0A0A0A]"
                       />
                     </td>
                     <td className="px-3 py-2">
-                      <p className="font-semibold text-ink">{variant.title}</p>
+                      <p className="font-semibold text-[#0A0A0A]">{variant.title}</p>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {Object.entries(variant.options).map(([optName, optVal]) => (
                           <span
                             key={`${optName}-${optVal}`}
-                            className="rounded bg-canvas px-1.5 py-0.5 text-[10px] text-muted"
+                            className="rounded bg-[#F7F4EC] px-1.5 py-0.5 text-[10px] text-[#786D5E]"
                           >
-                            {optName}: <strong className="font-medium text-ink">{optVal}</strong>
+                            {optName}: <strong className="font-medium text-[#0A0A0A]">{optVal}</strong>
                           </span>
                         ))}
                       </div>
@@ -1474,13 +1486,13 @@ export function ProductVariantsEditor({
                           min={0}
                           value={variant.price}
                           onChange={(e) => updateVariantField(variant.id, "price", Math.max(0, Number(e.target.value) || 0))}
-                          className="h-8 w-full rounded-lg border border-line bg-canvas/40 px-2 font-semibold text-ink outline-none focus:border-primary focus:bg-white"
+                          className="h-8 w-full rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 font-semibold text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                         />
                         <button
                           type="button"
                           onClick={() => autoPriceSingleVariant(variant.id)}
                           title="Auto-calculate from weight, purity & live gold rate"
-                          className="h-8 shrink-0 rounded-lg border border-line bg-tint/70 px-1.5 text-[10px] font-semibold text-primary-dark hover:bg-primary hover:text-white"
+                          className="h-8 shrink-0 rounded-lg border border-[#E5DEC9] bg-[#F7F4EC] px-1.5 text-[10px] font-semibold text-[#7F5416] hover:border-[#D4AF37]"
                         >
                           ₹
                         </button>
@@ -1500,19 +1512,14 @@ export function ProductVariantsEditor({
                           );
                         }}
                         placeholder="—"
-                        className="h-8 w-full rounded-lg border border-line bg-canvas/40 px-2 text-ink outline-none focus:border-primary focus:bg-white"
+                        className="h-8 w-full rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                       />
                     </td>
                     <td className="px-2 py-2">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
+                      <WeightInput
                         value={variant.netWeightGrams}
-                        onChange={(e) =>
-                          updateVariantField(variant.id, "netWeightGrams", Math.max(0, Number(e.target.value) || 0))
-                        }
-                        className="h-8 w-full rounded-lg border border-line bg-canvas/40 px-2 text-ink outline-none focus:border-primary focus:bg-white"
+                        onChange={(weight) => updateVariantField(variant.id, "netWeightGrams", weight)}
+                        className="h-8 w-full rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                       />
                     </td>
                     <td className="px-2 py-2">
@@ -1520,7 +1527,7 @@ export function ProductVariantsEditor({
                         type="text"
                         value={variant.sku}
                         onChange={(e) => updateVariantField(variant.id, "sku", e.target.value)}
-                        className="h-8 w-full rounded-lg border border-line bg-canvas/40 px-2 font-mono text-[11px] text-ink outline-none focus:border-primary focus:bg-white"
+                        className="h-8 w-full rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 font-mono text-[11px] text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                       />
                     </td>
                     <td className="px-2 py-2">
@@ -1528,7 +1535,7 @@ export function ProductVariantsEditor({
                         type="text"
                         value={variant.huid}
                         onChange={(e) => updateVariantField(variant.id, "huid", e.target.value)}
-                        className="h-8 w-full rounded-lg border border-line bg-canvas/40 px-2 font-mono text-[11px] text-ink outline-none focus:border-primary focus:bg-white"
+                        className="h-8 w-full rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 font-mono text-[11px] text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                       />
                     </td>
                     <td className="px-2 py-2">
@@ -1539,7 +1546,7 @@ export function ProductVariantsEditor({
                         onChange={(e) =>
                           updateVariantField(variant.id, "stockQty", Math.max(0, Math.round(Number(e.target.value) || 0)))
                         }
-                        className="h-8 w-full rounded-lg border border-line bg-canvas/40 px-2 text-ink outline-none focus:border-primary focus:bg-white"
+                        className="h-8 w-full rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                       />
                     </td>
                     <td className="px-2 py-2 text-right">

@@ -74,6 +74,7 @@ export const roles: Role[] = [
         customers,
         "Managers",
         "Role & Permissions",
+        "Support & Complaints",
       ]),
       group("Jewellery Management", "gem", [
         allProducts,
@@ -187,13 +188,35 @@ export function getRoleHomePath(roleName?: string | null): string {
   return role.groups[0]?.items[0]?.href ?? "/";
 }
 
+export function parseAdminScopedPath(pathname: string): { adminId: string | null; innerPath: string } {
+  const normalized = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname || "/";
+  const match = normalized.match(/^\/admin\/([^/]+)(\/.*)?$/);
+  if (!match) return { adminId: null, innerPath: normalized };
+  return {
+    adminId: decodeURIComponent(match[1]),
+    innerPath: match[2] && match[2].length > 0 ? match[2] : "/",
+  };
+}
+
+export function adminScopedHref(href: string, adminId?: string | null): string {
+  if (!adminId || !href.startsWith("/") || href.startsWith("/login") || href.startsWith("/admin/")) {
+    return href;
+  }
+  const suffix = href === "/" ? "" : href;
+  return `/admin/${encodeURIComponent(adminId)}${suffix}`;
+}
+
+export function getScopedHomePath(roleName?: string | null, adminId?: string | null): string {
+  return adminScopedHref(getRoleHomePath(roleName), adminId);
+}
+
 export function isPathAllowedForRole(roleName: string | null | undefined, pathname: string): boolean {
   const role = getRoleConfig(roleName);
-  const cleanPath = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  const { innerPath } = parseAdminScopedPath(pathname);
   const allowedHrefs = new Set(role.groups.flatMap((section) => section.items.map((item) => item.href)));
 
-  if (allowedHrefs.has(cleanPath)) return true;
-  if (allowedHrefs.has("/products") && (cleanPath === "/products/new" || cleanPath.startsWith("/products/"))) {
+  if (allowedHrefs.has(innerPath)) return true;
+  if (allowedHrefs.has("/products") && (innerPath === "/products/new" || innerPath.startsWith("/products/"))) {
     return true;
   }
   return false;

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { authApi, getAuthSession, setAuthSession, useAuthSession } from "@/lib/apiClient";
-import { getRoleConfig, getRoleHomePath, isPathAllowedForRole } from "@/lib/navigation";
+import { adminScopedHref, getRoleConfig, getScopedHomePath, isPathAllowedForRole, parseAdminScopedPath } from "@/lib/navigation";
 import { getAuthRoleName } from "@/lib/session";
 import { site } from "@store/lib/site";
 
@@ -89,7 +89,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   const roleName = getAuthRoleName(auth?.user.role);
   const roleConfig = getRoleConfig(roleName);
-  const homePath = getRoleHomePath(roleName);
+  const adminId = auth?.user._id ?? null;
+  const homePath = getScopedHomePath(roleName, adminId);
+  const { adminId: urlAdminId, innerPath } = parseAdminScopedPath(pathname);
+  const needsAdminScopeRedirect = Boolean(verified && auth && !isLoginRoute && !urlAdminId && adminId);
+  const adminIdMismatch = Boolean(verified && auth && urlAdminId && adminId && urlAdminId !== adminId);
 
   useEffect(() => {
     if (!verified) return;
@@ -104,11 +108,21 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       return;
     }
 
-    // If a customer hits the root `/`, route them directly to their Customer Dashboard
-    if (auth && pathname === "/" && homePath !== "/") {
-      router.replace(homePath);
+    // Always upgrade flat routes (e.g. /products/new) to /admin/<adminId>/products/new
+    if (auth && adminId && !isLoginRoute && !urlAdminId) {
+      const search = typeof window !== "undefined" ? window.location.search : "";
+      const scopedTarget = `${adminScopedHref(pathname, adminId)}${search}`;
+      router.replace(scopedTarget);
+      return;
     }
-  }, [verified, auth, isLoginRoute, pathname, homePath, router]);
+
+    // If a customer hits root `/` or `/admin/<id>`, route them to Customer Dashboard
+    if (auth && innerPath === "/" && homePath !== pathname && urlAdminId === adminId) {
+      if (getRoleConfig(roleName).id === "customer") {
+        router.replace(homePath);
+      }
+    }
+  }, [verified, auth, isLoginRoute, pathname, homePath, router, adminId, urlAdminId, innerPath, roleName]);
 
   if (isLoginRoute) {
     return (
@@ -119,12 +133,43 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     );
   }
 
-  // Never flash protected content before auth verification or while redirecting to /login
-  if (!verified || !auth) {
+  // Never flash protected content before auth verification, while redirecting to /login, or upgrading URL scope
+  if (!verified || !auth || needsAdminScopeRedirect) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-canvas text-sm text-muted">
-        {verified ? "Redirecting to sign in…" : "Verifying your session…"}
+        {verified
+          ? needsAdminScopeRedirect
+            ? "Securing admin URL scope…"
+            : "Redirecting to sign in…"
+          : "Verifying your session…"}
       </div>
+    );
+  }
+
+  if (adminIdMismatch) {
+    return (
+      <>
+        <Sidebar />
+        <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+          <main className="min-w-0 flex-1 overflow-x-clip px-3 py-4 sm:px-5 sm:py-6 lg:p-8">
+            <div className="mx-auto mt-16 max-w-md rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
+              <p className="text-xs font-semibold tracking-widest text-rose-600 uppercase">403 · Admin ID Mismatch</p>
+              <h1 className="mt-2 text-xl font-semibold text-ink">Unauthorized Admin URL Scope</h1>
+              <p className="mt-2 text-sm text-muted">
+                This URL targets admin ID <code className="rounded bg-canvas px-1.5 py-0.5 text-xs">{urlAdminId}</code>,
+                which does not match your signed-in session ID.
+              </p>
+              <Link
+                href={homePath}
+                className="mt-6 inline-flex h-10 items-center justify-center rounded-xl bg-primary px-5 text-xs font-semibold text-white hover:bg-primary-dark"
+              >
+                Open My Verified Workspace
+              </Link>
+            </div>
+          </main>
+          <DashboardFooter />
+        </div>
+      </>
     );
   }
 

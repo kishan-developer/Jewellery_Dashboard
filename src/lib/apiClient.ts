@@ -175,6 +175,22 @@ export const categoriesApi = {
   remove: (id: string) => apiRequest(`/categories/${id}`, { method: "DELETE" }),
 };
 
+export const collectionsApi = {
+  list: () => apiRequest<{ items?: Record<string, unknown>[]; data?: Record<string, unknown>[] }>("/collections", { auth: false }),
+  create: (body: {
+    name: string;
+    slug: string;
+    description?: string;
+    image?: string;
+    images?: string[];
+    isFeatured?: boolean;
+    isActive?: boolean;
+  }) => apiRequest<Record<string, unknown>>("/collections", { method: "POST", body }),
+  update: (id: string, body: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>(`/collections/${id}`, { method: "PATCH", body }),
+  remove: (id: string) => apiRequest(`/collections/${id}`, { method: "DELETE" }),
+};
+
 export const productsApi = {
   list: (query = "") => apiRequest<{ items: Record<string, unknown>[]; total: number }>(`/products${query}`),
   get: (id: string) => apiRequest<Record<string, unknown>>(`/products/${encodeURIComponent(id)}`),
@@ -244,33 +260,59 @@ export const inventoryApi = {
 
 export const ordersApi = {
   list: (query = "") => apiRequest<{ items: Record<string, unknown>[]; total: number }>(`/orders${query}`),
+  get: (id: string) => apiRequest<Record<string, unknown>>(`/orders/${id}`),
   create: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/orders", { method: "POST", body }),
-  updateStatus: (id: string, status: string) =>
-    apiRequest<Record<string, unknown>>(`/orders/${id}/status`, { method: "PATCH", body: { status } }),
+  updateStatus: (
+    id: string,
+    payload: string | { status: string; paymentStatus?: "Paid" | "Pending" | "Refunded"; note?: string },
+  ) =>
+    apiRequest<Record<string, unknown>>(`/orders/${id}/status`, {
+      method: "PATCH",
+      body: typeof payload === "string" ? { status: payload } : payload,
+    }),
 };
 
 export const procurementApi = {
   listSuppliers: () => apiRequest<{ items: Record<string, unknown>[] }>("/suppliers"),
   createSupplier: (body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>("/suppliers", { method: "POST", body }),
+  updateSupplier: (id: string, body: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>(`/suppliers/${id}`, { method: "PATCH", body }),
+  deleteSupplier: (id: string) =>
+    apiRequest<Record<string, unknown>>(`/suppliers/${id}`, { method: "DELETE" }),
   listPurchases: (query = "") => apiRequest<{ items: Record<string, unknown>[] }>(`/purchases${query}`),
   createPurchase: (body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>("/purchases", { method: "POST", body }),
-  updatePurchaseStatus: (id: string, status: string) =>
-    apiRequest<Record<string, unknown>>(`/purchases/${id}/status`, { method: "PATCH", body: { status } }),
+  updatePurchaseStatus: (id: string, payload: string | { status: string; notes?: string }) =>
+    apiRequest<Record<string, unknown>>(`/purchases/${id}/status`, {
+      method: "PATCH",
+      body: typeof payload === "string" ? { status: payload } : payload,
+    }),
 };
 
 export const workshopApi = {
   listRepairs: () => apiRequest<{ items: Record<string, unknown>[] }>("/repairs"),
   createRepair: (body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>("/repairs", { method: "POST", body }),
-  updateRepairStatus: (id: string, status: string) =>
-    apiRequest<Record<string, unknown>>(`/repairs/${id}/status`, { method: "PATCH", body: { status } }),
+  updateRepairStatus: (
+    id: string,
+    payload: string | { status: string; goldsmith?: string; estimate?: number; notes?: string },
+  ) =>
+    apiRequest<Record<string, unknown>>(`/repairs/${id}/status`, {
+      method: "PATCH",
+      body: typeof payload === "string" ? { status: payload } : payload,
+    }),
   listExchanges: () => apiRequest<{ items: Record<string, unknown>[] }>("/exchanges"),
   createExchange: (body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>("/exchanges", { method: "POST", body }),
-  updateExchangeStatus: (id: string, status: string) =>
-    apiRequest<Record<string, unknown>>(`/exchanges/${id}/status`, { method: "PATCH", body: { status } }),
+  updateExchangeStatus: (
+    id: string,
+    payload: string | { status: string; evaluatedValue?: number; notes?: string },
+  ) =>
+    apiRequest<Record<string, unknown>>(`/exchanges/${id}/status`, {
+      method: "PATCH",
+      body: typeof payload === "string" ? { status: payload } : payload,
+    }),
   listCustomRequests: () => apiRequest<{ items: Record<string, unknown>[] }>("/custom-requests"),
   createCustomRequest: (body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>("/custom-requests", { method: "POST", body }),
@@ -293,11 +335,52 @@ export const financeApi = {
   listBankAccounts: () => apiRequest<{ items: Record<string, unknown>[]; combinedBalance: number }>("/bank-accounts"),
   createBankAccount: (body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>("/bank-accounts", { method: "POST", body }),
-  listTransactions: () =>
+  listTransactions: (query = "") =>
     apiRequest<{
       items: Record<string, unknown>[];
-      summary?: { totalInflow: number; totalOutflow: number; netCashflow: number };
-    }>("/finance/transactions"),
+      summary?: {
+        totalInflow: number;
+        totalOutflow: number;
+        netCashflow: number;
+        razorpayTotal?: number;
+        cashTotal?: number;
+      };
+    }>(`/finance/transactions${query}`),
+  createTransaction: (body: {
+    date?: string;
+    party: string;
+    paymentMethod: "Razorpay" | "Cash" | "UPI" | "Card" | "Bank";
+    channel?: string;
+    type: "Sale" | "Advance" | "Cash Receipt" | "Cash Outflow" | "Purchase" | "Expense" | "Refund";
+    direction: "in" | "out";
+    amount: number;
+    status?: "Settled" | "Pending Balance" | "Pending" | "Refunded" | "Failed";
+    referenceId?: string;
+    receiptImage?: string;
+    receiptImages?: string[];
+    notes?: string;
+  }) => apiRequest<Record<string, unknown>>("/finance/transactions", { method: "POST", body }),
+  updateTransaction: (
+    id: string,
+    body: {
+      status?: string;
+      notes?: string;
+      referenceId?: string;
+      receiptImage?: string;
+      receiptImages?: string[];
+    },
+  ) =>
+    apiRequest<Record<string, unknown>>(`/finance/transactions/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body,
+    }),
+  updateTransactionStatus: (id: string, body: { status: string; notes?: string }) =>
+    apiRequest<Record<string, unknown>>(`/finance/transactions/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body,
+    }),
+  deleteTransaction: (id: string) =>
+    apiRequest(`/finance/transactions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getPnl: () => apiRequest<Record<string, number>>("/finance/pnl"),
   getOutstanding: () => apiRequest<Record<string, unknown>>("/finance/outstanding"),
   getGstReport: () => apiRequest<Record<string, unknown>>("/finance/gst-report"),
@@ -344,6 +427,14 @@ export const notificationsApi = {
 export const settingsApi = {
   get: () => apiRequest<Record<string, unknown>>("/settings", { auth: false }),
   update: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/settings", { method: "PATCH", body }),
+};
+
+export const paymentsApi = {
+  testRazorpay: (body: { keyId?: string; keySecret?: string } = {}) =>
+    apiRequest<{ connected: boolean; mode: "live" | "test"; keyId: string }>("/payments/razorpay/test", {
+      method: "POST",
+      body,
+    }),
 };
 
 export const auditApi = {

@@ -852,8 +852,9 @@ export function DamagedJewelleryView() {
         />
         <input
           type="number"
-          step="0.1"
+          step="any"
           min="0"
+          max="10000"
           value={weight}
           onChange={(e) => setWeight(e.target.value)}
           placeholder="Net weight (g)"

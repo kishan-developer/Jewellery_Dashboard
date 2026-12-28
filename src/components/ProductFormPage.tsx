@@ -10,15 +10,16 @@ import {
   builderInputCls,
   builderLabelCls,
   CollapsibleSection,
-  FieldHint,
 } from "@/components/product-builder/CollapsibleSection";
 import { PricingCalculatorSection } from "@/components/product-builder/PricingCalculatorSection";
 import { ProductImagesEditor } from "@/components/product-builder/ProductImagesEditor";
 import { StickyProductSummary } from "@/components/product-builder/StickyProductSummary";
 import { Badge, PageHeader } from "@/components/ui";
+import { FormattedProductDescription } from "@store/components/FormattedProductDescription";
 import {
   branchesApi,
   categoriesApi,
+  collectionsApi,
   inventoryApi,
   isAuthenticated,
   metalRatesApi,
@@ -28,7 +29,9 @@ import {
   useAuthSession,
 } from "@/lib/apiClient";
 import { branchesData } from "@/lib/dashboardData";
-import { calcJewelleryCosting } from "@/lib/jewelleryCosting";
+import { formatPrice } from "@/lib/format";
+import { adminScopedHref } from "@/lib/navigation";
+import { calcJewelleryCosting, MAX_JEWELLERY_WEIGHT, round3, sanitizeWeightFloat } from "@/lib/jewelleryCosting";
 import {
   categoryOptions,
   collectionOptions,
@@ -40,7 +43,6 @@ import {
   inferPurityMarkForBackend,
   type ManagedProduct,
   mapBackendProductToManaged,
-  metalPresets,
   occasionOptions,
   type ProductStatus,
   type ProductVariant,
@@ -69,13 +71,6 @@ const PRODUCT_TYPES = [
   "Silver & Semi-Precious",
   "Custom Design",
 ];
-
-const KARAT_TO_PCT: Record<string, string> = {
-  "24K": "99.9",
-  "22K": "91.6",
-  "18K": "75",
-  "14K": "58.5",
-};
 
 type FormValues = {
   name: string;
@@ -232,7 +227,19 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
       gemStoneTotalPrice:
         existing.gemstoneDetails?.totalPrice != null ? String(existing.gemstoneDetails.totalPrice) : "",
       advancedAttributes: existing.advancedAttributes ? existing.advancedAttributes.map((a) => ({ ...a })) : [],
-      metalComponents: existing.metalComponents ? existing.metalComponents.map((c) => ({ ...c })) : [],
+      metalComponents: existing.metalComponents
+        ? existing.metalComponents.map((c) => ({
+            ...c,
+            ...(c.materialType === "diamond"
+              ? {
+                  diamondType: c.diamondType ?? existing.diamondDetails?.type ?? "Natural",
+                  quality: c.quality ?? c.purity ?? existing.diamondDetails?.quality ?? "",
+                  purity: c.purity ?? c.quality ?? existing.diamondDetails?.quality ?? "",
+                }
+              : {}),
+            ...(c.materialType === "gold" ? { makingChargeValue: 0 } : {}),
+          }))
+        : [],
       variantOptions: existing.variantOptions
         ? existing.variantOptions.map((o) => ({ ...o, values: [...o.values] }))
         : [],
@@ -240,14 +247,19 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     };
   }
 
+  const r22 = Math.round((initialGoldRates.gold24kPer10g / 10) * (22 / 24));
+  const defaultSku = `DJ-NEW-${100 + nextIndex}`;
+  const defaultGoldNet = 4.0;
+  const defaultGoldPrice = Math.round(defaultGoldNet * r22);
+
   return {
     name: "",
     brand: "Dhammawat Jewellers",
     productType: "Plain Gold",
     designer: "",
     slug: "",
-    sku: `DJ-RIN-${100 + nextIndex}`,
-    huid: `HUID${String(91000 + nextIndex * 29).slice(0, 6)}`,
+    sku: defaultSku,
+    huid: "",
     hallmarkStatus: "Verified",
     category: "rings",
     categoryId: "",
@@ -258,9 +270,9 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     purityPercentage: "91.6",
     goldColour: "Yellow Gold",
     finish: "High Polish",
-    grossWeightGrams: "5.5",
-    netWeightGrams: "5.2",
-    sizeOrLength: "Indian Size 14",
+    grossWeightGrams: "4.0",
+    netWeightGrams: "4.0",
+    sizeOrLength: "",
     manualSellingPrice: "",
     compareAtPrice: "",
     purchaseCost: "",
@@ -273,18 +285,18 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     otherCharges: "0",
     discountAmount: "0",
     gstPercent: "3",
-    stockQty: "5",
-    reorderLevel: "3",
+    stockQty: "10",
+    reorderLevel: "2",
     branch: branchesData[0].name,
     warehouse: "Hazratganj Main Vault",
     warehouseId: "",
     status: "Published",
     description: "",
-    details: ["Net gold weight 5.2 g", "Comfort-fit handcrafted finish", "BIS 916 HUID hallmarked"],
-    tagsText: "22K, Gold, Hallmarked",
-    images: ["/P1.jpeg"],
+    details: ["22K BIS hallmarked gold"],
+    tagsText: "22K, Hallmarked",
+    images: [],
     bisHallmarked: true,
-    isNew: true,
+    isNew: false,
     isBestseller: false,
     isFeatured: false,
     certificationAgency: "BIS Hallmark",
@@ -307,9 +319,224 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     gemStoneRate: "",
     gemStoneTotalPrice: "",
     advancedAttributes: [],
-    metalComponents: [],
+    metalComponents: [
+      {
+        id: "mc-gold-initial",
+        materialType: "gold",
+        name: "22K Yellow Gold",
+        purity: "22K",
+        purityPercentage: 91.6,
+        colour: "Yellow Gold",
+        grossWeight: defaultGoldNet,
+        netWeight: defaultGoldNet,
+        weightUnit: "g",
+        ratePerUnit: r22,
+        price: defaultGoldPrice,
+        useLiveRate: true,
+        makingChargeType: "fixed",
+        makingChargeValue: 0,
+        finish: "High Polish",
+      },
+    ],
     variantOptions: [],
     variants: [],
+  };
+}
+
+function makeFullSampleValues(nextIndex = 13): FormValues {
+  const r18 = Math.round(initialGoldRates.gold18kPer10g / 10);
+  const r14 = Math.round(initialGoldRates.gold14kPer10g / 10);
+  const diaRate = initialGoldRates.otherMetals?.find((m) => m.category === "diamond")?.rate ?? 65000;
+  const stoneRate = initialGoldRates.otherMetals?.find((m) => m.category === "stone")?.rate ?? 18000;
+
+  const goldNet = 3.2;
+  const goldPrice = Math.round(goldNet * r18);
+  const diaNet = 0.28;
+  const diaPrice = Math.round(diaNet * diaRate);
+  const gemNet = 0.1;
+  const gemPrice = Math.round(gemNet * stoneRate);
+  const defaultSku = `DJ-RIN-${100 + nextIndex}`;
+  const defaultHuid = `HUID${String(91000 + nextIndex * 29).slice(0, 6)}`;
+
+  const defaultComponents: MetalComponent[] = [
+    {
+      id: "mc-gold-initial",
+      materialType: "gold",
+      name: "18K Rose Gold",
+      purity: "18K",
+      purityPercentage: 75,
+      colour: "Rose Gold",
+      sizeOrLength: "Indian Size 14",
+      grossWeight: 3.3,
+      netWeight: goldNet,
+      weightUnit: "g",
+      ratePerUnit: r18,
+      price: goldPrice,
+      useLiveRate: true,
+      makingChargeType: "fixed",
+      makingChargeValue: 0,
+      finish: "High Polish",
+    },
+    {
+      id: "mc-dia-initial",
+      materialType: "diamond",
+      name: "Natural Solitaire & Accent Diamonds",
+      purity: "FG-SI",
+      colour: "FG",
+      sizeOrLength: "1.8 mm – 3.5 mm",
+      grossWeight: diaNet,
+      netWeight: diaNet,
+      weightUnit: "ct",
+      ratePerUnit: diaRate,
+      price: diaPrice,
+      originalPrice: Math.round(diaPrice * 1.15),
+      useLiveRate: true,
+      quality: "FG-SI",
+      diamondType: "Natural",
+      colorStone: "None",
+      diamondCut: "Excellent",
+      diamondClarity: "SI1",
+      diamondColour: "FG",
+      shapeCut: "Round Brilliant",
+      stoneCount: 16,
+      certificate: "IGI + BIS",
+      certificateNo: `IGI-2026-${100 + nextIndex}`,
+    },
+    {
+      id: "mc-gem-initial",
+      materialType: "gemstone",
+      name: "Natural Accent Emerald",
+      purity: "AAA",
+      colour: "Deep Green",
+      sizeOrLength: "2.2 mm",
+      grossWeight: gemNet,
+      netWeight: gemNet,
+      weightUnit: "ct",
+      ratePerUnit: stoneRate,
+      price: gemPrice,
+      quality: "AAA",
+      colorStone: "Emerald",
+      stoneType: "Natural",
+      shapeCut: "Round",
+      stoneCount: 2,
+    },
+  ];
+
+  const defaultVariantOptions: ProductVariantOption[] = [
+    { id: "opt-purity", name: "Purity", values: ["18K", "14K"] },
+    { id: "opt-color", name: "Metal Colour", values: ["Rose Gold", "Yellow Gold"] },
+  ];
+
+  const defaultVariants: ProductVariant[] = [];
+  for (const p of ["18K", "14K"]) {
+    for (const c of ["Rose Gold", "Yellow Gold"]) {
+      const pct = p === "18K" ? 75 : 58.5;
+      const rate = p === "18K" ? r18 : r14;
+      const wt = p === "18K" ? 3.2 : 2.95;
+      const mVal = Math.round(wt * rate);
+      const mk = Math.round(mVal * 0.12);
+      const total = Math.round((mVal + mk + diaPrice + gemPrice) * 1.03);
+      defaultVariants.push({
+        id: `var-${p}-${c}`.toLowerCase().replace(/\s+/g, "-"),
+        title: `${p} / ${c}`,
+        options: { Purity: p, "Metal Colour": c },
+        metal: `${p} ${c}`,
+        metalColour: c,
+        purityPercentage: pct,
+        sizeOrLength: "Indian Size 14",
+        grossWeightGrams: round3(wt + 0.15),
+        netWeightGrams: wt,
+        sku: `${defaultSku}-${p}-${c.slice(0, 2).toUpperCase()}`,
+        huid: defaultHuid,
+        bisHallmarked: true,
+        price: total,
+        compareAtPrice: Math.round(total * 1.12),
+        stockQty: 5,
+        available: true,
+      });
+    }
+  }
+
+  return {
+    name: "Aurelia 18K Solitaire & Emerald Halo Ring",
+    brand: "Dhammawat Jewellers",
+    productType: "Studded Diamond",
+    designer: "Dhammawat Atelier",
+    slug: "aurelia-18k-solitaire-emerald-halo-ring",
+    sku: defaultSku,
+    huid: defaultHuid,
+    hallmarkStatus: "Verified",
+    category: "rings",
+    categoryId: "",
+    collection: "Swarna",
+    occasion: "Daily Wear",
+    metal: "18K Rose Gold",
+    purityKarat: "18K",
+    purityPercentage: "75",
+    goldColour: "Rose Gold",
+    finish: "High Polish",
+    grossWeightGrams: "3.45",
+    netWeightGrams: "3.2",
+    sizeOrLength: "Indian Size 14",
+    manualSellingPrice: "",
+    compareAtPrice: String(Math.round((goldPrice + diaPrice + gemPrice + Math.round(goldPrice * 0.12)) * 1.15)),
+    purchaseCost: String(Math.round((goldPrice + diaPrice + gemPrice) * 0.88)),
+    makingChargeType: "percentage",
+    makingChargePercent: "12",
+    stoneCharges: String(diaPrice + gemPrice),
+    stoneSettingCharge: "500",
+    wastagePercent: "0",
+    wastageAmount: "0",
+    otherCharges: "0",
+    discountAmount: "0",
+    gstPercent: "3",
+    stockQty: "20",
+    reorderLevel: "3",
+    branch: branchesData[0].name,
+    warehouse: "Hazratganj Main Vault",
+    warehouseId: "",
+    status: "Published",
+    description:
+      "Handcrafted 18K BIS hallmarked rose gold solitaire ring set with certified natural diamonds and accent emerald stones. Designed for everyday luxury wear with lifetime polish and exchange support.",
+    details: [
+      "18K BIS 750 HUID hallmarked gold (3.20 g net)",
+      "0.28 ct Natural FG-SI Diamonds (16 stones)",
+      "0.10 ct Natural Accent Emerald (2 stones)",
+      "Comfort-fit handcrafted atelier finish",
+    ],
+    tagsText: "18K, Rose Gold, Diamond, Emerald, Hallmarked, Bestseller",
+    images: ["/P1.jpeg", "/P2.jpeg"],
+    bisHallmarked: true,
+    isNew: true,
+    isBestseller: true,
+    isFeatured: true,
+    certificationAgency: "BIS + IGI",
+    certificateNo: `IGI-BIS-2026-${100 + nextIndex}`,
+    certificateUrl: "",
+    diamondWeightCarat: "0.28",
+    diamondQuality: "FG-SI",
+    diamondType: "Natural",
+    diamondShapeCut: "Round Brilliant",
+    diamondCut: "Excellent",
+    diamondClarity: "SI1",
+    diamondColour: "FG",
+    diamondStoneCount: "16",
+    gemStoneName: "Natural Accent Emerald",
+    gemStoneType: "Natural",
+    gemStoneColour: "Green",
+    gemStoneShape: "Round",
+    gemStoneWeight: "0.10",
+    gemStoneQuantity: "2",
+    gemStoneRate: String(stoneRate),
+    gemStoneTotalPrice: String(gemPrice),
+    advancedAttributes: [
+      { key: "Setting Style", value: "Prong & Micro-Pave" },
+      { key: "Occasion Fit", value: "Daily Wear & Festive" },
+      { key: "Warranty", value: "Lifetime Polish & Exchange" },
+    ],
+    metalComponents: defaultComponents,
+    variantOptions: defaultVariantOptions,
+    variants: defaultVariants,
   };
 }
 
@@ -329,6 +556,16 @@ function ProductEditorForm({
   const [form, setForm] = useState<FormValues>(() => makeInitialValues(existing, nextIndex));
   const [initialSerialized] = useState<string>(() => JSON.stringify(makeInitialValues(existing, nextIndex)));
   const [slugTouched, setSlugTouched] = useState(Boolean(existing));
+  const [showCustomSlug, setShowCustomSlug] = useState(false);
+  const [showDescPreview, setShowDescPreview] = useState(false);
+  const [showOptionalClass, setShowOptionalClass] = useState(Boolean(existing));
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    "01": true,
+    "02": true,
+    "03": false,
+    "04": false,
+    "05": false,
+  });
   const [autoSyncMultiMetal, setAutoSyncMultiMetal] = useState(true);
   const [pendingDraft, setPendingDraft] = useState<{ savedAt: string; values: FormValues } | null>(null);
   const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
@@ -341,6 +578,7 @@ function ProductEditorForm({
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const [backendCategories, setBackendCategories] = useState<{ _id: string; name: string; slug: string }[]>([]);
+  const [backendCollections, setBackendCollections] = useState<string[]>([]);
   const [backendBranches, setBackendBranches] = useState<{ _id: string; name: string }[]>([]);
   const [backendWarehouses, setBackendWarehouses] = useState<{ _id: string; name: string; branch: string }[]>([]);
   const [liveRates, setLiveRates] = useState<GoldRatesInput>({
@@ -361,11 +599,14 @@ function ProductEditorForm({
       try {
         const params = new URLSearchParams(window.location.search);
         const paramCat = params.get("category")?.trim().toLowerCase();
-        if (paramCat) {
+        const paramCollection = params.get("collection")?.trim();
+        if (paramCat || paramCollection) {
           setForm((prev) => ({
             ...prev,
-            category: paramCat,
-            sku: `DJ-${paramCat.slice(0, 3).toUpperCase()}-${100 + nextIndex}`,
+            ...(paramCat
+              ? { category: paramCat, sku: `DJ-${paramCat.slice(0, 3).toUpperCase()}-${100 + nextIndex}` }
+              : {}),
+            ...(paramCollection ? { collection: paramCollection } : {}),
           }));
         }
       } catch {
@@ -452,6 +693,18 @@ function ProductEditorForm({
         })
         .catch(() => {});
 
+      collectionsApi
+        .list()
+        .then((res) => {
+          if (!active) return;
+          const raw = (res.items ?? res.data ?? []) as Record<string, unknown>[];
+          const names = raw
+            .map((c) => String(c.name ?? "").trim())
+            .filter(Boolean);
+          if (names.length > 0) setBackendCollections(names);
+        })
+        .catch(() => {});
+
       Promise.all([
         branchesApi.list().catch(() => ({ items: [] as Record<string, unknown>[], data: [] as Record<string, unknown>[] })),
         inventoryApi.listWarehouses().catch(() => ({ items: [] as Record<string, unknown>[], data: [] as Record<string, unknown>[] })),
@@ -493,10 +746,22 @@ function ProductEditorForm({
   const stoneAmt = Number(form.stoneCharges) || 0;
   const gstPct = Number(form.gstPercent) || 3;
   const manualPriceNum = form.manualSellingPrice.trim() ? Number(form.manualSellingPrice) : null;
-  const mrpPrice = Math.round(Number(form.compareAtPrice) || 0);
+  const diamondOriginalDiff = useMemo(
+    () =>
+      form.metalComponents
+        .filter((c) => c.materialType === "diamond" && (c.originalPrice ?? 0) > c.price)
+        .reduce((sum, c) => sum + ((c.originalPrice ?? 0) - c.price), 0),
+    [form.metalComponents],
+  );
+  const mrpPrice = useMemo(() => {
+    const manualMrp = Math.round(Number(form.compareAtPrice) || 0);
+    if (manualMrp > 0) return manualMrp;
+    if (diamondOriginalDiff > 0) return Math.round(Number(form.manualSellingPrice) || 0) || diamondOriginalDiff;
+    return 0;
+  }, [diamondOriginalDiff, form.compareAtPrice, form.manualSellingPrice]);
   const costPriceNum = form.purchaseCost.trim() ? Number(form.purchaseCost) : null;
 
-  const costing = useMemo(
+  const baseCosting = useMemo(
     () =>
       calcJewelleryCosting({
         metalLabel: form.metal,
@@ -515,7 +780,7 @@ function ProductEditorForm({
         discountAmount: Number(form.discountAmount) || 0,
         gstPercent: gstPct,
         manualSellingPrice: manualPriceNum,
-        mrpPrice,
+        mrpPrice: mrpPrice > 0 ? mrpPrice : 0,
         costPrice: costPriceNum,
       }),
     [
@@ -540,6 +805,39 @@ function ProductEditorForm({
     ],
   );
 
+  const effectiveMrp = useMemo(() => {
+    const explicitMrp = Math.round(Number(form.compareAtPrice) || 0);
+    if (explicitMrp > 0) return explicitMrp;
+    if (diamondOriginalDiff > 0) return baseCosting.effectiveSellingPrice + diamondOriginalDiff;
+    return 0;
+  }, [baseCosting.effectiveSellingPrice, diamondOriginalDiff, form.compareAtPrice]);
+
+  const costing = useMemo(() => {
+    if (effectiveMrp === mrpPrice) return baseCosting;
+    const mrpDiscountAmount =
+      effectiveMrp > baseCosting.effectiveSellingPrice
+        ? effectiveMrp - baseCosting.effectiveSellingPrice
+        : 0;
+    const mrpDiscountPercent =
+      mrpDiscountAmount > 0 && effectiveMrp > 0
+        ? Math.round((mrpDiscountAmount / effectiveMrp) * 100)
+        : 0;
+    return {
+      ...baseCosting,
+      mrpDiscountAmount,
+      mrpDiscountPercent,
+    };
+  }, [baseCosting, effectiveMrp, mrpPrice]);
+
+  const jumpToSection = (step: "01" | "02" | "03" | "04" | "05") => {
+    setOpenSections((prev) => ({ ...prev, [step]: true }));
+    if (typeof document !== "undefined") {
+      window.requestAnimationFrame(() => {
+        document.getElementById(`section-${step}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  };
+
   const activeVariants = form.variants.filter((v) => v.available);
   const variantTotalStock = form.variants.reduce((sum, v) => sum + (v.available ? v.stockQty : 0), 0);
   const variantPrices = (activeVariants.length ? activeVariants : form.variants)
@@ -550,7 +848,6 @@ function ProductEditorForm({
 
   const hasDiamondComponent = form.metalComponents.some((c) => c.materialType === "diamond");
   const hasGemstoneComponent = form.metalComponents.some((c) => c.materialType === "gemstone");
-  const weightInvalid = netWt <= 0 || (grossWt > 0 && netWt > grossWt);
 
   const applyMultiMetalSync = (
     prev: FormValues,
@@ -558,7 +855,7 @@ function ProductEditorForm({
     summary: ReturnType<typeof summarizeMetalComponents>,
   ): FormValues => {
     const stoneVal = components
-      .filter((c) => c.materialType === "diamond" || c.materialType === "gemstone" || c.materialType === "custom")
+      .filter((c) => c.materialType === "diamond" || c.materialType === "gemstone")
       .reduce((sum, c) => sum + (Number(c.price) || 0), 0);
     const firstGold = components.find((c) => c.materialType === "gold");
     const firstDiamond = components.find((c) => c.materialType === "diamond");
@@ -581,8 +878,8 @@ function ProductEditorForm({
       ...(firstDiamond?.diamondClarity ? { diamondClarity: firstDiamond.diamondClarity } : {}),
       ...(firstDiamond?.diamondColour ? { diamondColour: firstDiamond.diamondColour } : {}),
       ...(firstDiamond?.stoneCount != null ? { diamondStoneCount: String(firstDiamond.stoneCount) } : {}),
-      ...(firstGem?.colorStone || firstGem?.name
-        ? { gemStoneName: firstGem.colorStone || firstGem.name }
+      ...(firstGem?.colorStone || firstGem?.name || firstDiamond?.colorStone
+        ? { gemStoneName: firstGem?.colorStone || firstGem?.name || firstDiamond?.colorStone }
         : {}),
       ...(firstGem?.stoneType ? { gemStoneType: firstGem.stoneType } : {}),
       ...(firstGem?.colour ? { gemStoneColour: firstGem.colour } : {}),
@@ -603,6 +900,8 @@ function ProductEditorForm({
         Number(prev.gstPercent) || 3,
         prev.makingChargeType === "percentage" ? Number(prev.makingChargePercent) || 0 : 0,
         liveRates,
+        prev.makingChargeType,
+        Number(prev.makingChargePercent) || 0,
       );
       return applyMultiMetalSync(prev, nextComponents, nextSummary);
     });
@@ -650,22 +949,6 @@ function ProductEditorForm({
       name: value,
       slug: slugTouched ? prev.slug : toSlug(value),
     }));
-  };
-
-  const handleKaratChange = (karat: string) => {
-    const pct = KARAT_TO_PCT[karat];
-    setForm((prev) => {
-      const nextMetal =
-        karat !== "Custom" && !prev.metal.toUpperCase().includes(karat)
-          ? `${karat} ${prev.goldColour || "Yellow Gold"}`
-          : prev.metal;
-      return {
-        ...prev,
-        purityKarat: karat,
-        purityPercentage: pct ?? prev.purityPercentage,
-        metal: nextMetal,
-      };
-    });
   };
 
   const handleUploadFiles = async (files: FileList) => {
@@ -738,6 +1021,65 @@ function ProductEditorForm({
     reader.readAsDataURL(file);
   };
 
+  const handleAutoGenerateDescription = () => {
+    const productName = form.name.trim() || "Jewellery Piece";
+    const skuText = form.sku.trim() || `DJ-NEW-${100 + nextIndex}`;
+    const firstGold = form.metalComponents.find((c) => c.materialType === "gold");
+    const firstDiamond = form.metalComponents.find((c) => c.materialType === "diamond");
+    const metalDisplay = firstGold
+      ? `${firstGold.purity ? `${firstGold.purity} ` : ""}${firstGold.colour || firstGold.name}`.trim()
+      : form.metal.trim() || "22K Yellow Gold";
+    const diaCt = costing.totalDiamondCarats > 0 ? costing.totalDiamondCarats : Number(form.diamondWeightCarat) || 0;
+    const diaCutText = form.diamondCut.trim() || form.diamondShapeCut.trim() || "";
+    const makingText =
+      form.makingChargeType === "fixed"
+        ? `₹${Number(form.makingChargePercent) || 0}`
+        : form.makingChargeType === "per_gram"
+          ? `₹${Number(form.makingChargePercent) || 0}/GM`
+          : `${Number(form.makingChargePercent) || 0}%`;
+
+    const introDia =
+      diaCt > 0
+        ? ` Featuring sparkling ${diaCt} CT${diaCutText ? ` ${diaCutText}-cut` : ""} diamonds, this piece combines timeless beauty with modern sophistication.`
+        : " Handcrafted with hallmark precision, this piece combines timeless beauty with modern sophistication.";
+
+    const bulletLines = [
+      `- Product Name: ${productName}`,
+      `- SKU: ${skuText}`,
+      `- Metal: ${metalDisplay}`,
+      `- Gross Weight: ${costing.grossWeightGrams} GM`,
+      `- Net Weight: ${costing.netMetalWeightGrams} GM`,
+      ...(diaCt > 0 ? [`- Diamond Weight: ${diaCt} CT`] : []),
+      ...(firstDiamond?.diamondType ? [`- Diamond Type: ${firstDiamond.diamondType}`] : []),
+      ...(firstDiamond?.quality || form.diamondQuality
+        ? [`- Diamond Quality: ${firstDiamond?.quality || form.diamondQuality}`]
+        : []),
+      ...(diaCutText ? [`- Diamond Cut: ${diaCutText}`] : []),
+      `- Making Charges: ${makingText}`,
+    ];
+
+    const formatted = [
+      `${metalDisplay} ${productName} – ${skuText}`,
+      `Enhance your elegance with this beautifully crafted ${metalDisplay} ${productName}.${introDia} Designed with a ${form.finish || "premium"} finish, it is perfect for everyday styling, celebrations, and special occasions.`,
+      "Product Details:",
+      bulletLines.join("\n"),
+      "A perfect blend of elegance, sparkle, and craftsmanship.",
+    ].join("\n\n");
+
+    setForm((prev) => ({ ...prev, description: formatted }));
+  };
+
+  const handleDescriptionFileUpload = (file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setForm((prev) => ({ ...prev, description: reader.result!.toString().slice(0, 5000) }));
+      }
+    };
+    reader.readAsText(file);
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSubmitError(null);
@@ -748,14 +1090,34 @@ function ProductEditorForm({
       setSubmitError("Please enter a valid product name and ensure final selling price is greater than ₹0.");
       return;
     }
-    if (netWt <= 0) {
-      setSubmitError("Net Metal Weight must be greater than 0 g.");
+    const safeNetWt = sanitizeWeightFloat(netWt);
+    const safeGrossWt = sanitizeWeightFloat(grossWt);
+    if (!Number.isFinite(netWt) || netWt <= 0 || netWt > MAX_JEWELLERY_WEIGHT || safeNetWt <= 0) {
+      setSubmitError("Net Metal Weight must be between 0.001 g and 10,000 g.");
       return;
     }
-    const resolvedGross = Math.max(netWt, grossWt || netWt);
-    if (grossWt > 0 && netWt > grossWt) {
+    if (!Number.isFinite(grossWt) || grossWt < 0 || grossWt > MAX_JEWELLERY_WEIGHT) {
+      setSubmitError("Gross Weight must be between 0 g and 10,000 g.");
+      return;
+    }
+    const resolvedGross = round3(Math.max(safeNetWt, safeGrossWt || safeNetWt));
+    if (safeGrossWt > 0 && safeNetWt > safeGrossWt) {
       setSubmitError("Net Metal Weight cannot exceed Gross Weight.");
       return;
+    }
+    for (const comp of form.metalComponents) {
+      const rawNet = Number(comp.netWeight) || 0;
+      const rawGross = Number(comp.grossWeight) || 0;
+      if (!Number.isFinite(rawNet) || rawNet < 0 || rawNet > MAX_JEWELLERY_WEIGHT || !Number.isFinite(rawGross) || rawGross < 0 || rawGross > MAX_JEWELLERY_WEIGHT) {
+        setSubmitError(`Component "${comp.name}": weight must be between 0 and 10,000.`);
+        return;
+      }
+      const cNet = sanitizeWeightFloat(rawNet);
+      const cGross = sanitizeWeightFloat(rawGross);
+      if (cGross > 0 && cNet > cGross) {
+        setSubmitError(`Component "${comp.name}": Net weight cannot exceed Gross weight.`);
+        return;
+      }
     }
 
     const cleanImages = form.images.length ? form.images : ["/categorys/Ring.jpeg"];
@@ -767,8 +1129,8 @@ function ProductEditorForm({
 
     const cleanComponents: MetalComponent[] = form.metalComponents
       .map((comp) => {
-        const cNet = Math.max(0, Number(comp.netWeight) || 0);
-        const cGross = Math.max(cNet, Number(comp.grossWeight) || cNet);
+        const cNet = sanitizeWeightFloat(comp.netWeight);
+        const cGross = Math.max(cNet, sanitizeWeightFloat(comp.grossWeight) || cNet);
         return {
           ...comp,
           name: comp.name.trim() || comp.customMaterialName?.trim() || "Metal Component",
@@ -780,9 +1142,17 @@ function ProductEditorForm({
           grossWeight: cGross,
           ratePerUnit: comp.ratePerUnit != null ? Math.max(0, Number(comp.ratePerUnit) || 0) : undefined,
           price: Math.max(0, Math.round(Number(comp.price) || 0)),
+          originalPrice:
+            comp.originalPrice != null && comp.originalPrice > 0
+              ? Math.round(Number(comp.originalPrice) || 0)
+              : undefined,
           makingChargeType: comp.makingChargeType === "fixed" ? ("fixed" as const) : comp.makingChargeType === "per_gram" ? ("per_gram" as const) : ("percentage" as const),
           makingChargeValue:
-            comp.makingChargeValue != null ? Math.max(0, Number(comp.makingChargeValue) || 0) : undefined,
+            form.makingChargeType !== "per_component"
+              ? 0
+              : comp.makingChargeValue != null
+                ? Math.max(0, Number(comp.makingChargeValue) || 0)
+                : undefined,
           quality: comp.quality?.trim() || undefined,
           diamondType: comp.diamondType?.trim() || undefined,
           diamondCut: comp.diamondCut?.trim() || undefined,
@@ -816,9 +1186,16 @@ function ProductEditorForm({
           }
         : undefined;
 
+    const firstDiamondComp = cleanComponents.find((c) => c.materialType === "diamond");
+    const resolvedDiamondType = firstDiamondComp?.diamondType?.trim() || form.diamondType.trim();
+    const resolvedDiamondQuality =
+      firstDiamondComp?.quality?.trim() ||
+      firstDiamondComp?.purity?.trim() ||
+      form.diamondQuality.trim();
+
     const diamondDetailsPayload =
       form.diamondWeightCarat.trim() ||
-      form.diamondQuality.trim() ||
+      resolvedDiamondQuality ||
       form.diamondShapeCut.trim() ||
       form.diamondCut.trim() ||
       form.diamondClarity.trim() ||
@@ -828,8 +1205,8 @@ function ProductEditorForm({
             ...(form.diamondWeightCarat.trim()
               ? { weightCarat: Math.max(0, Number(form.diamondWeightCarat) || 0) }
               : {}),
-            ...(form.diamondQuality.trim() ? { quality: form.diamondQuality.trim() } : {}),
-            ...(form.diamondType.trim() ? { type: form.diamondType.trim() } : {}),
+            ...(resolvedDiamondQuality ? { quality: resolvedDiamondQuality } : {}),
+            ...(resolvedDiamondType ? { type: resolvedDiamondType } : {}),
             ...(form.gemStoneName.trim() ? { colorStone: form.gemStoneName.trim() } : {}),
             ...(form.diamondShapeCut.trim() ? { shapeCut: form.diamondShapeCut.trim() } : {}),
             ...(form.diamondCut.trim() ? { cut: form.diamondCut.trim() } : {}),
@@ -882,8 +1259,8 @@ function ProductEditorForm({
       metalColour: variant.metalColour?.trim() || undefined,
       purityPercentage: variant.purityPercentage ?? purity,
       sizeOrLength: variant.sizeOrLength?.trim() || form.sizeOrLength.trim() || "Standard",
-      grossWeightGrams: Math.max(0, Number(variant.grossWeightGrams ?? variant.netWeightGrams) || 0),
-      netWeightGrams: Math.max(0, Number(variant.netWeightGrams) || 0),
+      grossWeightGrams: sanitizeWeightFloat(variant.grossWeightGrams ?? variant.netWeightGrams),
+      netWeightGrams: sanitizeWeightFloat(variant.netWeightGrams),
       sku: variant.sku.trim().toUpperCase(),
       huid: variant.huid.trim().toUpperCase(),
       image: variant.image?.trim() || undefined,
@@ -965,8 +1342,8 @@ function ProductEditorForm({
           purity: inferPurityMarkForBackend(form.metal, purity),
           purityPercentage: purity,
           grossWeight: resolvedGross,
-          netWeight: netWt,
-          stoneWeight: Math.round(stoneWeightGrams * 100) / 100,
+          netWeight: safeNetWt,
+          stoneWeight: round3(stoneWeightGrams),
           makingCharge: { type: backendMakingType, value: backendMakingValue },
           stoneCharges: stoneAmt,
           additionalCharges: additionalChargesPayload,
@@ -1047,7 +1424,7 @@ function ProductEditorForm({
         mapped.branch = form.branch || mapped.branch;
         upsertManagedProduct(mapped);
         syncManagedProductsFromBackend().catch(() => {});
-        router.push(`/products/${savedId || mapped.id}`);
+        router.push(adminScopedHref(`/products/${savedId || mapped.id}`, auth?.user._id));
         return;
       } catch (err) {
         setSubmitError(err instanceof Error ? err.message : "Failed to save product to database.");
@@ -1125,7 +1502,7 @@ function ProductEditorForm({
     } else {
       createManagedProduct(payload);
     }
-    router.push(`/products/${payload.id}`);
+    router.push(adminScopedHref(`/products/${payload.id}`, auth?.user._id));
   };
 
   const handleDelete = async () => {
@@ -1136,7 +1513,7 @@ function ProductEditorForm({
       try {
         await productsApi.remove(existing.id);
         deleteManagedProduct(existing.id);
-        router.push("/products");
+        router.push(adminScopedHref("/products", auth?.user._id));
       } catch (err) {
         setSubmitError(err instanceof Error ? err.message : "Failed to delete product.");
         setConfirmDelete(false);
@@ -1146,14 +1523,26 @@ function ProductEditorForm({
       return;
     }
     deleteManagedProduct(existing.id);
-    router.push("/products");
+    router.push(adminScopedHref("/products", auth?.user._id));
   };
 
-  const applyQuickTemplate = (preset: "caratlane-diamond" | "plain-gold" | "gemstone-gold") => {
+  const applyQuickTemplate = (preset: "all-details" | "caratlane-diamond" | "plain-gold" | "gemstone-gold") => {
     const r18 = Math.round(liveRates.gold18kPer10g / 10);
     const r22 = Math.round((liveRates.gold24kPer10g / 10) * (22 / 24));
     const diaRate = liveRates.otherMetals?.find((m) => m.category === "diamond")?.rate ?? 65000;
     const stoneRate = liveRates.otherMetals?.find((m) => m.category === "stone")?.rate ?? 18000;
+
+    if (preset === "all-details") {
+      setForm((prev) => ({
+        ...makeFullSampleValues(nextIndex),
+        category: prev.category,
+        categoryId: prev.categoryId,
+        warehouseId: prev.warehouseId,
+        branch: prev.branch,
+        warehouse: prev.warehouse,
+      }));
+      return;
+    }
 
     if (preset === "caratlane-diamond") {
       const goldNet = 3.2;
@@ -1175,8 +1564,8 @@ function ProductEditorForm({
           ratePerUnit: r18,
           price: goldPrice,
           useLiveRate: true,
-          makingChargeType: "percentage",
-          makingChargeValue: 12,
+          makingChargeType: "fixed",
+          makingChargeValue: 0,
           finish: "High Polish",
         },
         {
@@ -1190,6 +1579,7 @@ function ProductEditorForm({
           weightUnit: "ct",
           ratePerUnit: diaRate,
           price: diaPrice,
+          useLiveRate: true,
           quality: "FG-SI",
           diamondType: "Natural",
           diamondCut: "Excellent",
@@ -1222,7 +1612,7 @@ function ProductEditorForm({
             metalColour: c,
             purityPercentage: pct,
             sizeOrLength: "15 mm × 4 mm",
-            grossWeightGrams: wt + 0.1,
+            grossWeightGrams: round3(wt + 0.1),
             netWeightGrams: wt,
             sku: `${form.sku || "DJ-DIA"}-${p}-${c.slice(0, 2).toUpperCase()}`,
             huid: form.huid || "HUID91600",
@@ -1304,8 +1694,8 @@ function ProductEditorForm({
             ratePerUnit: r18,
             price: goldPrice,
             useLiveRate: true,
-            makingChargeType: "percentage",
-            makingChargeValue: 12,
+            makingChargeType: "fixed",
+            makingChargeValue: 0,
           },
           {
             id: `mc-gem-${Date.now() + 1}`,
@@ -1354,8 +1744,8 @@ function ProductEditorForm({
           ratePerUnit: r22,
           price: Math.round(5.2 * r22),
           useLiveRate: true,
-          makingChargeType: "percentage",
-          makingChargeValue: 12,
+          makingChargeType: "fixed",
+          makingChargeValue: 0,
         },
       ],
     }));
@@ -1374,7 +1764,7 @@ function ProductEditorForm({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={mode === "edit" && existing ? `/products/${existing.id}` : "/products"}
+              href={adminScopedHref(mode === "edit" && existing ? `/products/${existing.id}` : "/products", auth?.user._id)}
               className="rounded-xl border border-[#E5DEC9] bg-white px-3.5 py-2 text-xs font-medium text-[#6A5F51] transition-colors hover:border-[#D4AF37] hover:text-[#0A0A0A]"
             >
               ← Back
@@ -1401,16 +1791,23 @@ function ProductEditorForm({
           <div>
             <p className="text-xs font-semibold text-[#0A0A0A]">Quick Jewellery Templates</p>
             <p className="text-[11px] text-[#786D5E]">
-              Pre-fill metals, certifications &amp; CaratLane-style purity/colour swatches in 1 click
+              Start minimal or load a pre-filled Diamond, Plain Gold, or Gemstone build in 1 click
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => applyQuickTemplate("caratlane-diamond")}
-              className="rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90"
+              onClick={() => applyQuickTemplate("all-details")}
+              className="rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3 py-1.5 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
             >
-              ✦ Diamond &amp; Gold (CaratLane Style)
+              ✦ Fill Full Sample
+            </button>
+            <button
+              type="button"
+              onClick={() => applyQuickTemplate("caratlane-diamond")}
+              className="rounded-xl border border-[#D4AF37]/50 bg-[#F7F4EC] px-3 py-1.5 text-xs font-semibold text-[#7F5416] hover:bg-[#F5EBD9]"
+            >
+              + Diamond &amp; Gold
             </button>
             <button
               type="button"
@@ -1430,6 +1827,38 @@ function ProductEditorForm({
         </div>
       )}
 
+      {/* 5-Step Horizontal Section Jump Bar */}
+      <nav
+        aria-label="Product Builder Steps"
+        className="mb-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E6DFCF] bg-[#FCFBF7] px-3 py-2 shadow-2xs"
+      >
+        {(
+          [
+            { step: "01", label: "01 Basic" },
+            { step: "02", label: "02 Materials" },
+            { step: "03", label: "03 Variants" },
+            { step: "04", label: "04 Specs" },
+            { step: "05", label: "05 Pricing" },
+          ] as const
+        ).map((item) => {
+          const isOpen = Boolean(openSections[item.step]);
+          return (
+            <button
+              key={item.step}
+              type="button"
+              onClick={() => jumpToSection(item.step)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                isOpen
+                  ? "border border-[#D4AF37] bg-[#F7F4EC] text-[#7F5416]"
+                  : "border border-[#E5DEC9] bg-white text-[#6A5F51] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
+
       {pendingDraft && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/50 bg-[#F7F4EC] px-4 py-3 text-xs">
           <span className="font-medium text-[#0A0A0A]">
@@ -1442,7 +1871,7 @@ function ProductEditorForm({
                 setForm(pendingDraft.values);
                 setPendingDraft(null);
               }}
-              className="rounded-lg bg-[#0A0A0A] px-3 py-1 font-semibold text-[#D4AF37]"
+              className="rounded-lg border border-[#D4AF37]/60 bg-white px-3 py-1 font-semibold text-[#7F5416] hover:bg-[#F7F4EC]"
             >
               Restore Draft
             </button>
@@ -1475,21 +1904,36 @@ function ProductEditorForm({
       )}
 
       {/* 70% / 30% Desktop Two-Column Layout */}
-      <div className="grid items-start gap-5 lg:grid-cols-12">
+      <div className="grid items-start gap-4 lg:grid-cols-12">
         {/* LEFT SIDE (approx 70% -> 8/12 cols) */}
-        <div className="space-y-5 lg:col-span-8">
+        <div className="space-y-4 lg:col-span-8">
           {/* SECTION 1: Basic Product Information */}
           <CollapsibleSection
+            id="section-01"
             step="01"
             title="Basic Product Information"
-            subtitle="Core identity, classification, media gallery & storefront status"
+            subtitle="Core identity, category, brand & media gallery"
             badge={form.status}
             badgeTone={form.status === "Published" ? "green" : form.status === "Draft" ? "amber" : "obsidian"}
+            open={openSections["01"]}
+            onToggle={(next) => setOpenSections((prev) => ({ ...prev, "01": next }))}
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className={`${builderLabelCls} sm:col-span-2`}>
-                Product Name *
+              <div className="sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="prod-name-input" className={builderLabelCls}>
+                    Product Name *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomSlug((prev) => !prev)}
+                    className="text-[11px] font-semibold text-[#7F5416] hover:underline"
+                  >
+                    {showCustomSlug ? "Hide URL Slug" : `Customize URL (${form.slug || "auto-generated"})`}
+                  </button>
+                </div>
                 <input
+                  id="prod-name-input"
                   type="text"
                   required
                   value={form.name}
@@ -1497,7 +1941,22 @@ function ProductEditorForm({
                   placeholder="e.g. Aurelia 18K Solitaire & Emerald Halo Ring"
                   className={builderInputCls}
                 />
-              </label>
+                {showCustomSlug && (
+                  <label className={`${builderLabelCls} mt-3`}>
+                    URL Slug
+                    <input
+                      type="text"
+                      value={form.slug}
+                      onChange={(e) => {
+                        setSlugTouched(true);
+                        setForm({ ...form, slug: e.target.value });
+                      }}
+                      placeholder="aurelia-solitaire-halo-ring"
+                      className={`${builderInputCls} font-mono text-[11px]`}
+                    />
+                  </label>
+                )}
+              </div>
 
               <label className={builderLabelCls}>
                 Product Category *
@@ -1538,18 +1997,14 @@ function ProductEditorForm({
               </label>
 
               <label className={builderLabelCls}>
-                Product Type
-                <select
-                  value={form.productType}
-                  onChange={(e) => setForm({ ...form, productType: e.target.value })}
-                  className={builderInputCls}
-                >
-                  {PRODUCT_TYPES.map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt}
-                    </option>
-                  ))}
-                </select>
+                Product SKU *
+                <input
+                  type="text"
+                  required
+                  value={form.sku}
+                  onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
+                  className={`${builderInputCls} font-mono text-[11px]`}
+                />
               </label>
 
               <label className={builderLabelCls}>
@@ -1570,23 +2025,18 @@ function ProductEditorForm({
                   onChange={(e) => setForm({ ...form, collection: e.target.value })}
                   className={builderInputCls}
                 >
-                  {collectionOptions.map((col) => (
+                  {Array.from(
+                    new Set([
+                      ...collectionOptions,
+                      ...backendCollections,
+                      ...(form.collection ? [form.collection] : []),
+                    ]),
+                  ).map((col) => (
                     <option key={col} value={col}>
                       {col}
                     </option>
                   ))}
                 </select>
-              </label>
-
-              <label className={builderLabelCls}>
-                Product SKU *
-                <input
-                  type="text"
-                  required
-                  value={form.sku}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
-                  className={`${builderInputCls} font-mono text-xs`}
-                />
               </label>
 
               <label className={builderLabelCls}>
@@ -1602,45 +2052,111 @@ function ProductEditorForm({
                 </select>
               </label>
 
-              <label className={builderLabelCls}>
-                URL Slug
-                <input
-                  type="text"
-                  value={form.slug}
-                  onChange={(e) => {
-                    setSlugTouched(true);
-                    setForm({ ...form, slug: e.target.value });
-                  }}
-                  placeholder="aurelia-solitaire-halo-ring"
-                  className={`${builderInputCls} font-mono text-xs`}
-                />
-              </label>
-
-              <label className={builderLabelCls}>
-                Occasion
-                <select
-                  value={form.occasion}
-                  onChange={(e) => setForm({ ...form, occasion: e.target.value })}
-                  className={builderInputCls}
+              <div className={builderLabelCls}>
+                <span className="block">More Options</span>
+                <button
+                  type="button"
+                  onClick={() => setShowOptionalClass((prev) => !prev)}
+                  className="mt-1 flex h-9 w-full items-center justify-center rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-[11px] font-medium text-[#6A5F51] normal-case transition-colors hover:border-[#D4AF37] hover:text-[#0A0A0A]"
                 >
-                  {occasionOptions.map((occ) => (
-                    <option key={occ} value={occ}>
-                      {occ}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  {showOptionalClass ? "Hide Type & Occasion" : "+ Product Type & Occasion"}
+                </button>
+              </div>
 
-              <label className={`${builderLabelCls} sm:col-span-2`}>
-                Product Description
-                <textarea
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Describe craftsmanship, finish, wearability & certification details..."
-                  className="mt-1.5 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] p-3 text-sm text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
-                />
-              </label>
+              {showOptionalClass && (
+                <>
+                  <label className={builderLabelCls}>
+                    Product Type
+                    <select
+                      value={form.productType}
+                      onChange={(e) => setForm({ ...form, productType: e.target.value })}
+                      className={builderInputCls}
+                    >
+                      {(form.productType && !PRODUCT_TYPES.includes(form.productType)
+                        ? [...PRODUCT_TYPES, form.productType]
+                        : PRODUCT_TYPES
+                      ).map((pt) => (
+                        <option key={pt} value={pt}>
+                          {pt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className={builderLabelCls}>
+                    Occasion
+                    <select
+                      value={form.occasion}
+                      onChange={(e) => setForm({ ...form, occasion: e.target.value })}
+                      className={builderInputCls}
+                    >
+                      {(form.occasion && !occasionOptions.includes(form.occasion)
+                        ? [...occasionOptions, form.occasion]
+                        : occasionOptions
+                      ).map((occ) => (
+                        <option key={occ} value={occ}>
+                          {occ}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+
+              <div className="sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="prod-description-input" className={builderLabelCls}>
+                    Product Description
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleAutoGenerateDescription}
+                      className="rounded-lg border border-[#D4AF37]/60 bg-[#FAF7F0] px-2.5 py-1 text-[11px] font-semibold text-[#7F5416] hover:bg-[#EFE7D4]"
+                    >
+                      Auto-Fill Format
+                    </button>
+                    <label className="cursor-pointer rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0A0A0A] hover:border-[#D4AF37]">
+                      Upload .txt / .md
+                      <input
+                        type="file"
+                        accept=".txt,.md,text/plain"
+                        className="hidden"
+                        onChange={(e) => {
+                          handleDescriptionFileUpload(e.target.files?.[0] ?? null);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowDescPreview((v) => !v)}
+                      className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#6A5F51] hover:text-[#0A0A0A]"
+                    >
+                      {showDescPreview ? "Edit Text" : "Preview"}
+                    </button>
+                  </div>
+                </div>
+                {showDescPreview ? (
+                  <div className="mt-1 min-h-40 rounded-xl border border-[#E5DEC9] bg-white p-3.5">
+                    {form.description.trim() ? (
+                      <FormattedProductDescription description={form.description} />
+                    ) : (
+                      <p className="text-xs text-[#786D5E]">Nothing entered yet. Click Auto-Fill Format or Edit Text.</p>
+                    )}
+                  </div>
+                ) : (
+                  <textarea
+                    id="prod-description-input"
+                    rows={8}
+                    maxLength={5000}
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    placeholder={`14KT Yellow Gold Diamond Earrings – ER14/490\n\nEnhance your elegance...\n\nProduct Details:\n\n- Product Name: Diamond Earrings\n- SKU: ER14/490\n- Metal: 14KT Yellow Gold`}
+                    className="mt-1 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] p-3 text-xs leading-relaxed text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+                  />
+                )}
+              </div>
             </div>
 
             {/* Product Images Sub-block */}
@@ -1654,252 +2170,24 @@ function ProductEditorForm({
             />
           </CollapsibleSection>
 
-          {/* SECTION 2: Bullion, Purity & Hallmark */}
+          {/* SECTION 2: Multiple Metals & Materials Builder */}
           <CollapsibleSection
+            id="section-02"
             step="02"
-            title="Bullion, Purity & Hallmark"
-            subtitle="Karat purity, weight validation & BIS HUID hallmark verification"
-            badge={form.bisHallmarked ? `HUID · ${form.hallmarkStatus}` : "Non-Hallmarked"}
-            badgeTone={form.bisHallmarked && form.hallmarkStatus === "Verified" ? "green" : "amber"}
-          >
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <label className={builderLabelCls}>
-                Metal Type *
-                <input
-                  type="text"
-                  list="adv-metal-presets"
-                  required
-                  value={form.metal}
-                  onChange={(e) => setForm({ ...form, metal: e.target.value })}
-                  className={builderInputCls}
-                />
-                <datalist id="adv-metal-presets">
-                  {metalPresets.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </label>
-
-              <label className={builderLabelCls}>
-                Purity / Karat
-                <select
-                  value={form.purityKarat}
-                  onChange={(e) => handleKaratChange(e.target.value)}
-                  className={builderInputCls}
-                >
-                  <option value="24K">24K (999 Fine)</option>
-                  <option value="22K">22K (916 Hallmark)</option>
-                  <option value="18K">18K (750 Fine)</option>
-                  <option value="14K">14K (585 Fine)</option>
-                  <option value="Custom">Custom Purity</option>
-                </select>
-              </label>
-
-              <label className={builderLabelCls}>
-                Purity Percentage (%)
-                <FieldHint text="Auto-derived from Karat; editable when Custom Purity is selected" />
-                <input
-                  type="number"
-                  step="0.1"
-                  min="1"
-                  max="100"
-                  value={form.purityPercentage}
-                  onChange={(e) =>
-                    setForm({ ...form, purityPercentage: e.target.value, purityKarat: "Custom" })
-                  }
-                  className={builderInputCls}
-                />
-              </label>
-
-              <div className={builderLabelCls}>
-                Gold Colour
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {[
-                    { label: "Yellow Gold", dot: "#E5B84B" },
-                    { label: "Rose Gold", dot: "#E0A39A" },
-                    { label: "White Gold", dot: "#DCDFE4" },
-                    { label: "Two-Tone", dot: "#D4AF37" },
-                  ].map((c) => {
-                    const active = form.goldColour === c.label;
-                    return (
-                      <button
-                        key={c.label}
-                        type="button"
-                        onClick={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            goldColour: c.label,
-                            metal:
-                              prev.purityKarat !== "Custom"
-                                ? `${prev.purityKarat} ${c.label}`
-                                : prev.metal,
-                          }))
-                        }
-                        className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium normal-case transition-all ${
-                          active
-                            ? "border-[#D4AF37] bg-[#F7F4EC] font-semibold text-[#0A0A0A] ring-1 ring-[#D4AF37]/40"
-                            : "border-[#E5DEC9] bg-[#FDFBF7] text-[#6A5F51] hover:border-[#D4AF37]"
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-3 w-3 rounded-full border border-black/15"
-                          style={{ backgroundColor: c.dot }}
-                        />
-                        <span>{c.label.replace(" Gold", "")}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <label className={builderLabelCls}>
-                Size / Length
-                <input
-                  type="text"
-                  value={form.sizeOrLength}
-                  onChange={(e) => setForm({ ...form, sizeOrLength: e.target.value })}
-                  placeholder="e.g. Size 14 / 45 cm"
-                  className={builderInputCls}
-                />
-              </label>
-
-              <label className={builderLabelCls}>
-                SKU Code
-                <input
-                  type="text"
-                  value={form.sku}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
-                  className={`${builderInputCls} font-mono text-xs`}
-                />
-              </label>
-
-              <label className={builderLabelCls}>
-                Gross Weight
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={form.grossWeightGrams}
-                    onChange={(e) => setForm({ ...form, grossWeightGrams: e.target.value })}
-                    className={`${builderInputCls} pr-9 ${weightInvalid ? "border-rose-400" : ""}`}
-                  />
-                  <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 pt-1 text-xs font-semibold text-[#786D5E]">
-                    g
-                  </span>
-                </div>
-              </label>
-
-              <label className={builderLabelCls}>
-                Net Metal Weight *
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={form.netWeightGrams}
-                    onChange={(e) => setForm({ ...form, netWeightGrams: e.target.value })}
-                    className={`${builderInputCls} pr-9 ${weightInvalid ? "border-rose-400" : ""}`}
-                  />
-                  <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 pt-1 text-xs font-semibold text-[#786D5E]">
-                    g
-                  </span>
-                </div>
-                {weightInvalid && (
-                  <span className="mt-1 block text-[11px] font-medium normal-case text-rose-600">
-                    {netWt <= 0
-                      ? "Net weight must be greater than 0 g."
-                      : "Net weight cannot exceed gross weight."}
-                  </span>
-                )}
-              </label>
-
-              <label className={builderLabelCls}>
-                Hallmark Status
-                <select
-                  value={form.hallmarkStatus}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      hallmarkStatus: e.target.value,
-                      bisHallmarked: e.target.value !== "Non-Hallmarked",
-                    })
-                  }
-                  className={builderInputCls}
-                >
-                  <option value="Verified">BIS Verified</option>
-                  <option value="Pending">Verification Pending</option>
-                  <option value="Non-Hallmarked">Non-Hallmarked</option>
-                </select>
-              </label>
-            </div>
-
-            {/* Conditional BIS HUID Verification Box */}
-            <div className="mt-4 rounded-2xl border border-[#E6DFCF] bg-[#FCFBF7] p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#0A0A0A]">
-                  <input
-                    type="checkbox"
-                    checked={form.bisHallmarked}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        bisHallmarked: e.target.checked,
-                        hallmarkStatus: e.target.checked ? "Verified" : "Non-Hallmarked",
-                      })
-                    }
-                    className="h-4 w-4 accent-[#0A0A0A]"
-                  />
-                  BIS Hallmarked &amp; HUID Verified Piece
-                </label>
-                {form.bisHallmarked && (
-                  <Badge tone={form.huid.trim().length >= 6 ? "green" : "amber"}>
-                    {form.huid.trim().length >= 6 ? `HUID Verified · ${form.huid.trim()}` : "Enter 6-digit HUID"}
-                  </Badge>
-                )}
-              </div>
-
-              {form.bisHallmarked && (
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className={builderLabelCls}>
-                    BIS HUID Code
-                    <input
-                      type="text"
-                      value={form.huid}
-                      onChange={(e) => setForm({ ...form, huid: e.target.value.toUpperCase() })}
-                      placeholder="6-character alphanumeric HUID"
-                      className={`${builderInputCls} font-mono text-xs`}
-                    />
-                  </label>
-                  <label className={builderLabelCls}>
-                    Surface Finish
-                    <input
-                      type="text"
-                      value={form.finish}
-                      onChange={(e) => setForm({ ...form, finish: e.target.value })}
-                      placeholder="High Polish / Matte / Rhodium"
-                      className={builderInputCls}
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-          </CollapsibleSection>
-
-          {/* SECTION 3: Multiple Metals & Materials Builder */}
-          <CollapsibleSection
-            step="03"
             title="Multiple Metals & Materials Builder"
-            subtitle="Combine Gold, Diamond, Silver, Platinum, Color Stones & Custom Materials"
-            badge={`${form.metalComponents.length} components`}
+            subtitle="Combine Gold, Diamond, Silver, Color Stones & Custom Materials"
+            badge={`${form.metalComponents.length} components · ${formatPrice(costing.totalMaterialCost)}`}
             badgeTone={form.metalComponents.length > 0 ? "gold" : "obsidian"}
+            open={openSections["02"]}
+            onToggle={(next) => setOpenSections((prev) => ({ ...prev, "02": next }))}
           >
             <MultiMetalEditor
               components={form.metalComponents}
               liveRates={liveRates}
               gstPercent={gstPct}
               fallbackMakingPercent={form.makingChargeType === "percentage" ? makingPct : 0}
+              makingChargeType={form.makingChargeType}
+              makingChargeValue={makingPct}
               autoSync={autoSyncMultiMetal}
               onToggleAutoSync={setAutoSyncMultiMetal}
               onChange={handleMultiMetalChange}
@@ -1907,12 +2195,23 @@ function ProductEditorForm({
             />
           </CollapsibleSection>
 
-          {/* SECTION 4: Custom Variants */}
+          {/* SECTION 3: Custom Variants */}
           <CollapsibleSection
-            step="04"
+            id="section-03"
+            step="03"
             title="Custom Variants"
             subtitle="Mode A (Manual Variant Creation) & Mode B (Automatic Shopify-Style Generator)"
-            badge={`${form.variants.length} variants`}
+            badge={
+              variantPrices.length > 0
+                ? `${activeVariants.length} variants · ${
+                    minVariantPrice === maxVariantPrice
+                      ? formatPrice(minVariantPrice)
+                      : `${formatPrice(minVariantPrice)}–${formatPrice(maxVariantPrice)}`
+                  }`
+                : `${form.variants.length} variants`
+            }
+            open={openSections["03"]}
+            onToggle={(next) => setOpenSections((prev) => ({ ...prev, "03": next }))}
           >
             <ProductVariantsEditor
               options={form.variantOptions}
@@ -1927,7 +2226,7 @@ function ProductEditorForm({
                 netWeightGrams: netWt,
                 bisHallmarked: form.bisHallmarked,
                 price: costing.effectiveSellingPrice,
-                compareAtPrice: mrpPrice > costing.effectiveSellingPrice ? mrpPrice : undefined,
+                compareAtPrice: effectiveMrp > costing.effectiveSellingPrice ? effectiveMrp : undefined,
                 stockQty: Math.max(0, Math.round(Number(form.stockQty) || 0)),
                 makingChargePercent: form.makingChargeType === "percentage" ? makingPct : 12,
                 stoneCharges: stoneAmt,
@@ -1946,16 +2245,17 @@ function ProductEditorForm({
             />
           </CollapsibleSection>
 
-          {/* SECTION 5: Advanced Jewellery Specifications */}
+          {/* SECTION 4: Advanced Jewellery Specifications */}
           <CollapsibleSection
-            step="05"
+            id="section-04"
+            step="04"
             title="Advanced Jewellery Specifications"
-            subtitle="Brand provenance, diamond & gemstone specs, lab certificates & custom attributes"
-            defaultOpen={Boolean(existing)}
+            subtitle="Craftsmanship, gemological attributes, lab certificates & custom attributes"
+            badge={`${form.certificationAgency || "BIS"} · ${form.bisHallmarked ? "Hallmarked" : "Custom"}`}
+            open={openSections["04"]}
+            onToggle={(next) => setOpenSections((prev) => ({ ...prev, "04": next }))}
           >
             <AdvancedSpecsSection
-              brand={form.brand}
-              collection={form.collection}
               designer={form.designer}
               goldColour={form.goldColour}
               finish={form.finish}
@@ -1977,7 +2277,6 @@ function ProductEditorForm({
               gemStoneShape={form.gemStoneShape}
               gemStoneWeight={form.gemStoneWeight}
               gemStoneQuantity={form.gemStoneQuantity}
-              gemStoneRate={form.gemStoneRate}
               gemStoneTotalPrice={form.gemStoneTotalPrice}
               bisHallmarked={form.bisHallmarked}
               huid={form.huid}
@@ -1987,7 +2286,6 @@ function ProductEditorForm({
               advancedAttributes={form.advancedAttributes}
               details={form.details}
               tagsText={form.tagsText}
-              collectionOptions={collectionOptions}
               onFieldChange={(field, value) => setForm((prev) => ({ ...prev, [field]: value }))}
               onCertificateUpload={handleCertificateUpload}
               onUpdateAttributes={(next) => setForm((prev) => ({ ...prev, advancedAttributes: next }))}
@@ -1995,28 +2293,25 @@ function ProductEditorForm({
             />
           </CollapsibleSection>
 
-          {/* SECTION 6: Pricing & Bullion Calculator */}
+          {/* SECTION 5: Pricing & Bullion Calculator */}
           <CollapsibleSection
-            step="06"
+            id="section-05"
+            step="05"
             title="Pricing & Bullion Calculator"
             subtitle="Live bullion rates, material costing, making, additional charges, GST & margin"
-            badge={costing.isSellingPriceOverridden ? "Manual Price Override" : "Auto-Calculated"}
+            badge={`${gstPct}% GST · ${costing.isSellingPriceOverridden ? "Manual " : "Auto "}${formatPrice(costing.effectiveSellingPrice)}`}
             badgeTone={costing.isSellingPriceOverridden ? "amber" : "green"}
+            open={openSections["05"]}
+            onToggle={(next) => setOpenSections((prev) => ({ ...prev, "05": next }))}
           >
             <PricingCalculatorSection
               rates={liveRates}
               costing={costing}
               makingChargeType={form.makingChargeType}
               makingChargeValue={form.makingChargePercent}
-              stoneCharges={form.stoneCharges}
-              stoneSettingCharge={form.stoneSettingCharge}
-              wastagePercent={form.wastagePercent}
-              wastageAmount={form.wastageAmount}
-              otherCharges={form.otherCharges}
-              discountAmount={form.discountAmount}
               gstPercent={form.gstPercent}
               manualSellingPrice={form.manualSellingPrice}
-              mrpPrice={form.compareAtPrice}
+              mrpPrice={effectiveMrp > 0 ? String(effectiveMrp) : form.compareAtPrice}
               costPrice={form.purchaseCost}
               hasComponents={form.metalComponents.length > 0}
               onFieldChange={(field, value) => setForm((prev) => ({ ...prev, [field]: value }))}
@@ -2027,7 +2322,7 @@ function ProductEditorForm({
         </div>
 
         {/* RIGHT SIDE (approx 30% -> 4/12 cols): Sticky Summary + Inventory & Visibility */}
-        <div className="space-y-5 lg:sticky lg:top-6 lg:col-span-4">
+        <div className="space-y-3.5 lg:sticky lg:top-4 lg:col-span-4 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1 lg:pb-2">
           <StickyProductSummary
             mode={mode}
             name={form.name}
@@ -2038,7 +2333,9 @@ function ProductEditorForm({
             primaryImage={form.images[0]}
             imageCount={form.images.length}
             gstPercent={gstPct}
-            mrpPrice={mrpPrice}
+            makingChargeType={form.makingChargeType}
+            makingChargeValue={makingPct}
+            mrpPrice={effectiveMrp}
             costPrice={costPriceNum ?? 0}
             costing={costing}
             variantCount={activeVariants.length}
@@ -2051,36 +2348,36 @@ function ProductEditorForm({
 
           {/* Merchandising Visibility Flags */}
           <div className="rounded-2xl border border-[#E6DFCF] bg-white p-4 shadow-xs">
-            <h3 className="text-xs font-semibold tracking-wider text-[#0A0A0A] uppercase">
+            <h3 className="text-[11px] font-semibold tracking-wider text-[#0A0A0A] uppercase">
               Merchandising Flags
             </h3>
-            <div className="mt-3 space-y-2.5 text-xs font-medium text-[#0A0A0A]">
-              <label className="flex cursor-pointer items-center gap-2.5">
+            <div className="mt-2.5 space-y-1.5 text-[11px] font-medium text-[#0A0A0A]">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#EFE9DA] bg-[#FCFBF7] px-2.5 py-2 transition-colors hover:border-[#D4AF37]">
                 <input
                   type="checkbox"
                   checked={form.isBestseller}
                   onChange={(e) => setForm({ ...form, isBestseller: e.target.checked })}
-                  className="h-4 w-4 accent-[#0A0A0A]"
+                  className="h-3.5 w-3.5 accent-[#0A0A0A]"
                 />
-                Show in Bestsellers
+                <span>Show in Bestsellers</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-2.5">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#EFE9DA] bg-[#FCFBF7] px-2.5 py-2 transition-colors hover:border-[#D4AF37]">
                 <input
                   type="checkbox"
                   checked={form.isNew}
                   onChange={(e) => setForm({ ...form, isNew: e.target.checked })}
-                  className="h-4 w-4 accent-[#0A0A0A]"
+                  className="h-3.5 w-3.5 accent-[#0A0A0A]"
                 />
-                Show in New Arrivals
+                <span>Show in New Arrivals</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-2.5">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#EFE9DA] bg-[#FCFBF7] px-2.5 py-2 transition-colors hover:border-[#D4AF37]">
                 <input
                   type="checkbox"
                   checked={form.isFeatured}
                   onChange={(e) => setForm({ ...form, isFeatured: e.target.checked })}
-                  className="h-4 w-4 accent-[#0A0A0A]"
+                  className="h-3.5 w-3.5 accent-[#0A0A0A]"
                 />
-                Feature in Collections
+                <span>Feature in Collections</span>
               </label>
             </div>
           </div>
@@ -2127,14 +2424,21 @@ function ProductEditorForm({
                 onChange={(e) => setForm({ ...form, branch: e.target.value })}
                 className={builderInputCls}
               >
-                {(backendBranches.length > 0
-                  ? backendBranches.map((b) => ({ id: b._id, name: b.name }))
-                  : branchesData
-                ).map((branch) => (
-                  <option key={branch.id} value={branch.name}>
-                    {branch.name}
-                  </option>
-                ))}
+                {(() => {
+                  const baseBranches =
+                    backendBranches.length > 0
+                      ? backendBranches.map((b) => ({ id: b._id, name: b.name }))
+                      : branchesData;
+                  const optionsList =
+                    form.branch && !baseBranches.some((b) => b.name === form.branch)
+                      ? [...baseBranches, { id: "current-branch", name: form.branch }]
+                      : baseBranches;
+                  return optionsList.map((branch) => (
+                    <option key={branch.id} value={branch.name}>
+                      {branch.name}
+                    </option>
+                  ));
+                })()}
               </select>
             </label>
 
@@ -2253,7 +2557,7 @@ export function EditProductPageView({ id }: { id: string }) {
         <h1 className="mt-3 text-xl font-semibold">Product not found</h1>
         <p className="mt-1 text-sm text-muted">This product may have been deleted or the ID is invalid.</p>
         <Link
-          href="/products"
+          href={adminScopedHref("/products", auth?.user._id)}
           className="mt-4 inline-block rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#D4AF37]"
         >
           ← Back to Products

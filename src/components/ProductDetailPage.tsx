@@ -5,9 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { isAuthenticated, productsApi, useAuthSession } from "@/lib/apiClient";
-import { metalRatesData } from "@/lib/dashboardData";
+import { adminScopedHref } from "@/lib/navigation";
 import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
+import { calcJewelleryCosting } from "@/lib/jewelleryCosting";
 import { deleteManagedProduct, fetchBackendProductById, useManagedProducts } from "@/lib/productStore";
+import { FormattedProductDescription } from "@store/components/FormattedProductDescription";
+import initialGoldRates from "@store/data/gold-rates.json";
+import type { GoldRatesInput } from "@store/lib/goldPricing";
 
 export function ProductDetailPageView({ id }: { id: string }) {
   const router = useRouter();
@@ -48,7 +52,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
         <h1 className="mt-3 text-xl font-semibold">Product not found</h1>
         <p className="mt-1 text-sm text-muted">This product does not exist or was deleted.</p>
         <Link
-          href="/products"
+          href={adminScopedHref("/products", auth?.user._id)}
           className="mt-4 inline-block rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
         >
           ← Back to Products
@@ -62,10 +66,36 @@ export function ProductDetailPageView({ id }: { id: string }) {
   const discountRatio =
     product.compareAtPrice && product.compareAtPrice > product.price ? 1 - product.price / product.compareAtPrice : 0;
 
-  const ratePerGram24k = metalRatesData.gold24kPer10g / 10;
-  const estMetalValue = Math.round(product.netWeightGrams * ratePerGram24k * (product.purityPercentage / 100));
-  const estMaking = Math.round(estMetalValue * (product.makingChargePercent / 100));
-  const estGst = Math.round((estMetalValue + estMaking + product.stoneCharges) * (product.gstPercent / 100));
+  const detailCosting = calcJewelleryCosting({
+    metalLabel: product.metal,
+    purityPercentage: product.purityPercentage,
+    grossWeightGrams: product.grossWeightGrams,
+    netWeightGrams: product.netWeightGrams,
+    components: product.metalComponents ?? [],
+    rates: initialGoldRates as GoldRatesInput,
+    makingChargeType: product.makingChargeType ?? "percentage",
+    makingChargeValue: product.makingChargePercent,
+    stoneCharges: product.stoneCharges,
+    stoneSettingCharge: product.additionalCharges?.stoneSetting ?? 0,
+    wastagePercent: product.additionalCharges?.wastagePercent ?? 0,
+    wastageAmount: product.additionalCharges?.wastageAmount ?? 0,
+    otherCharges: product.additionalCharges?.otherCharges ?? 0,
+    discountAmount: product.additionalCharges?.discount ?? 0,
+    gstPercent: product.gstPercent,
+    manualSellingPrice: null,
+    mrpPrice: product.compareAtPrice ?? null,
+    costPrice: product.purchaseCost ?? null,
+  });
+  const estMetalValue = detailCosting.goldValue + detailCosting.otherMaterialValue;
+  const estMaking = detailCosting.makingCharges;
+  const estStone = detailCosting.diamondValue + detailCosting.stoneValue;
+  const estGst = detailCosting.gstAmount;
+  const makingLabelText =
+    product.makingChargeType === "fixed"
+      ? "Fixed"
+      : product.makingChargeType === "per_gram"
+        ? `₹${product.makingChargePercent.toLocaleString("en-IN")}/g`
+        : `${product.makingChargePercent}%`;
 
   const handleDelete = async () => {
     setError(null);
@@ -74,7 +104,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
       try {
         await productsApi.remove(product.id);
         deleteManagedProduct(product.id);
-        router.push("/products");
+        router.push(adminScopedHref("/products", auth?.user._id));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to delete product.");
         setConfirmDelete(false);
@@ -84,7 +114,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
       return;
     }
     deleteManagedProduct(product.id);
-    router.push("/products");
+    router.push(adminScopedHref("/products", auth?.user._id));
   };
 
   return (
@@ -107,13 +137,13 @@ export function ProductDetailPageView({ id }: { id: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/products"
+              href={adminScopedHref("/products", auth?.user._id)}
               className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink"
             >
               ← All Products
             </Link>
             <Link
-              href={`/products/${product.id}/edit`}
+              href={adminScopedHref(`/products/${product.id}/edit`, auth?.user._id)}
               className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-dark"
             >
               Edit Product
@@ -215,7 +245,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
               {product.isFeatured && <Badge tone="gold">Featured</Badge>}
             </div>
 
-            <p className="mt-4 text-sm leading-6 text-ink">{product.description}</p>
+            <FormattedProductDescription description={product.description} className="mt-4" />
 
             <dl className="mt-5 grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-2">
               <div className="flex justify-between rounded-xl bg-canvas/70 px-3.5 py-2.5">
@@ -415,16 +445,12 @@ export function ProductDetailPageView({ id }: { id: string }) {
                   <dd className="font-medium">{formatPrice(estMetalValue)}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted">
-                    Making ({product.makingChargeType === "fixed" ? "Fixed" : `${product.makingChargePercent}%`})
-                  </dt>
-                  <dd className="font-medium">
-                    {formatPrice(product.makingChargeType === "fixed" ? product.makingChargePercent : estMaking)}
-                  </dd>
+                  <dt className="text-muted">Making ({makingLabelText})</dt>
+                  <dd className="font-medium">{formatPrice(estMaking)}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted">Stone Charges</dt>
-                  <dd className="font-medium">{formatPrice(product.stoneCharges)}</dd>
+                  <dt className="text-muted">Stone / Diamond Charges</dt>
+                  <dd className="font-medium">{formatPrice(estStone)}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-muted">Est. GST ({product.gstPercent}%)</dt>

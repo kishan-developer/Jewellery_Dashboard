@@ -34,19 +34,22 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
     const liveItems = auth ? liveOrdersData?.items : undefined;
     if (liveItems?.length) {
       return liveItems.map((o) => {
-        const addr = (o.shippingAddress as Record<string, unknown> | undefined) ?? {};
-        const items = Array.isArray(o.items) ? (o.items as Record<string, unknown>[]) : [];
+        const lines = Array.isArray(o.lines)
+          ? (o.lines as Record<string, unknown>[])
+          : Array.isArray(o.items)
+            ? (o.items as Record<string, unknown>[])
+            : [];
         return {
           id: String(o.invoiceNumber ?? o.orderNumber ?? o._id),
           date: String(o.createdAt ?? "").slice(0, 10),
           customerName: String(o.customerName ?? "Customer"),
-          city: String(addr.city ?? "Online"),
+          city: String(o.customerCity ?? "Online"),
           itemsSummary:
-            items
+            lines
               .map((i) => `${String(i.name ?? "Jewellery")}${Number(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`)
               .join(", ") || "Jewellery",
           status: toStatus(o.status),
-          total: Number(o.total ?? 0),
+          total: Number(o.grandTotal ?? o.total ?? 0),
         };
       });
     }

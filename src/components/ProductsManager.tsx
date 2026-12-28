@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BarList, DonutChart } from "@/components/charts";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { isAuthenticated, productsApi, useAuthSession } from "@/lib/apiClient";
+import { adminScopedHref } from "@/lib/navigation";
 import { formatCompact, formatNumber, formatPercent, formatPrice } from "@/lib/format";
 import {
   categoryOptions,
@@ -203,7 +204,7 @@ export function ProductsManager() {
               </button>
             )}
             <Link
-              href="/products/new"
+              href={adminScopedHref("/products/new", auth?.user._id)}
               className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-dark"
             >
               + Add Product
@@ -315,7 +316,7 @@ export function ProductsManager() {
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-muted">
                     No products match your filters.{" "}
-                    <Link href="/products/new" className="font-semibold text-primary-dark underline">
+                    <Link href={adminScopedHref("/products/new", auth?.user._id)} className="font-semibold text-primary-dark underline">
                       Add a new product
                     </Link>
                   </td>
@@ -335,7 +336,7 @@ export function ProductsManager() {
                       <td>
                         <div className="flex items-center gap-3">
                           <Link
-                            href={`/products/${product.id}`}
+                            href={adminScopedHref(`/products/${product.id}`, auth?.user._id)}
                             className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-line bg-canvas"
                           >
                             {thumb ? (
@@ -352,7 +353,7 @@ export function ProductsManager() {
                           </Link>
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <Link href={`/products/${product.id}`} className="font-semibold hover:text-primary-dark">
+                              <Link href={adminScopedHref(`/products/${product.id}`, auth?.user._id)} className="font-semibold hover:text-primary-dark">
                                 {product.name}
                               </Link>
                               {product.isBestseller && <Badge tone="gold">Bestseller</Badge>}
@@ -420,13 +421,13 @@ export function ProductsManager() {
                         ) : (
                           <div className="inline-flex items-center gap-1.5">
                             <Link
-                              href={`/products/${product.id}`}
+                              href={adminScopedHref(`/products/${product.id}`, auth?.user._id)}
                               className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary hover:text-primary-dark"
                             >
                               View
                             </Link>
                             <Link
-                              href={`/products/${product.id}/edit`}
+                              href={adminScopedHref(`/products/${product.id}/edit`, auth?.user._id)}
                               className="rounded-lg bg-tint px-2.5 py-1 text-xs font-semibold text-primary-dark transition-colors hover:bg-primary hover:text-white"
                             >
                               Edit

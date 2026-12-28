@@ -3,6 +3,7 @@
 import { formatPrice } from "@/lib/format";
 import type { JewelleryCostingResult } from "@/lib/jewelleryCosting";
 import type { ProductStatus } from "@/lib/productStore";
+import type { MakingChargeMode } from "@store/lib/types";
 
 export function StickyProductSummary({
   mode,
@@ -14,6 +15,8 @@ export function StickyProductSummary({
   primaryImage,
   imageCount,
   gstPercent,
+  makingChargeType = "percentage",
+  makingChargeValue = 12,
   mrpPrice,
   costPrice,
   costing,
@@ -33,6 +36,8 @@ export function StickyProductSummary({
   primaryImage?: string;
   imageCount: number;
   gstPercent: number;
+  makingChargeType?: MakingChargeMode;
+  makingChargeValue?: number;
   mrpPrice: number;
   costPrice: number;
   costing: JewelleryCostingResult;
@@ -52,11 +57,11 @@ export function StickyProductSummary({
 
   return (
     <>
-      <div className="space-y-4">
+      <div className="space-y-3">
         {/* Luxury Obsidian Header Card */}
-        <div className="overflow-hidden rounded-2xl border border-[#0A0A0A] bg-[#0A0A0A] text-white shadow-md">
-          <div className="flex items-center gap-3.5 p-4">
-            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#1B1712]">
+        <div className="overflow-hidden rounded-2xl border border-[#0A0A0A] bg-[#0A0A0A] text-white shadow-sm">
+          <div className="flex items-center gap-3 p-3.5">
+            <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#1B1712]">
               {primaryImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={primaryImage} alt={name || "Product"} className="h-full w-full object-cover" />
@@ -90,10 +95,10 @@ export function StickyProductSummary({
             </div>
           </div>
 
-          <div className="border-t border-white/10 bg-[#14110D] px-4 py-3">
+          <div className="border-t border-white/10 bg-[#14110D] px-3.5 py-2.5">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11px] tracking-wider text-white/65 uppercase">Active Selling Price</span>
-              <span className="text-xl font-bold text-[#D4AF37]">{formatPrice(costing.effectiveSellingPrice)}</span>
+              <span className="text-[10px] tracking-wider text-white/65 uppercase">Active Selling Price</span>
+              <span className="text-lg font-bold text-[#D4AF37]">{formatPrice(costing.effectiveSellingPrice)}</span>
             </div>
             {costing.isSellingPriceOverridden && (
               <p className="mt-0.5 text-right text-[10px] font-semibold text-amber-300">
@@ -112,9 +117,9 @@ export function StickyProductSummary({
         </div>
 
         {/* Live Weights & Cost Breakdown Card */}
-        <div className="rounded-2xl border border-[#E6DFCF] bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-[#EFE9DA] pb-2.5">
-            <h3 className="text-xs font-semibold tracking-wider text-[#0A0A0A] uppercase">
+        <div className="rounded-2xl border border-[#E6DFCF] bg-white p-3.5 shadow-xs">
+          <div className="flex items-center justify-between border-b border-[#EFE9DA] pb-2">
+            <h3 className="text-[11px] font-semibold tracking-wider text-[#0A0A0A] uppercase">
               Live Product Summary
             </h3>
             {hasUnsavedChanges ? (
@@ -129,27 +134,27 @@ export function StickyProductSummary({
           </div>
 
           {/* Weights Grid */}
-          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-xl bg-[#FCFBF7] px-3 py-2">
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+            <div className="rounded-lg bg-[#FCFBF7] px-2.5 py-1.5">
               <span className="text-[10px] text-[#786D5E] uppercase">Gross Weight</span>
               <p className="font-semibold text-[#0A0A0A]">{costing.grossWeightGrams} g</p>
             </div>
-            <div className="rounded-xl bg-[#FCFBF7] px-3 py-2">
+            <div className="rounded-lg bg-[#FCFBF7] px-2.5 py-1.5">
               <span className="text-[10px] text-[#786D5E] uppercase">Net Metal Wt</span>
               <p className="font-semibold text-[#0A0A0A]">{costing.netMetalWeightGrams} g</p>
             </div>
-            <div className="rounded-xl bg-[#FCFBF7] px-3 py-2">
+            <div className="rounded-lg bg-[#FCFBF7] px-2.5 py-1.5">
               <span className="text-[10px] text-[#786D5E] uppercase">Diamond Weight</span>
               <p className="font-semibold text-[#0A0A0A]">{costing.totalDiamondCarats} ct</p>
             </div>
-            <div className="rounded-xl bg-[#FCFBF7] px-3 py-2">
+            <div className="rounded-lg bg-[#FCFBF7] px-2.5 py-1.5">
               <span className="text-[10px] text-[#786D5E] uppercase">Stone Weight</span>
               <p className="font-semibold text-[#0A0A0A]">{costing.totalStoneCarats} ct</p>
             </div>
           </div>
 
           {/* Material Breakdown */}
-          <dl className="mt-3.5 space-y-2 border-t border-[#EFE9DA] pt-3 text-xs">
+          <dl className="mt-3 space-y-1.5 border-t border-[#EFE9DA] pt-2.5 text-[11px]">
             <div className="flex justify-between">
               <dt className="text-[#786D5E]">Gold Value</dt>
               <dd className="font-semibold text-[#0A0A0A]">{formatPrice(costing.goldValue)}</dd>
@@ -167,7 +172,17 @@ export function StickyProductSummary({
               <dd className="font-semibold text-[#0A0A0A]">{formatPrice(costing.otherMaterialValue)}</dd>
             </div>
             <div className="flex justify-between border-t border-dashed border-[#E6DFCF] pt-2">
-              <dt className="text-[#786D5E]">Making Charges</dt>
+              <dt className="text-[#786D5E]">
+                Making Charges (
+                {makingChargeType === "fixed"
+                  ? "Fixed"
+                  : makingChargeType === "per_gram"
+                    ? `₹${makingChargeValue}/g`
+                    : makingChargeType === "per_component"
+                      ? "Per Component"
+                      : `${makingChargeValue}%`}
+                )
+              </dt>
               <dd className="font-semibold text-[#0A0A0A]">{formatPrice(costing.makingCharges)}</dd>
             </div>
             <div className="flex justify-between">

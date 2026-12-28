@@ -1,8 +1,34 @@
 import { getRatePerGramForCarat, inferCaratFromMetal, type GoldRatesInput } from "@store/lib/goldPricing";
 import type { MakingChargeMode, MetalComponent } from "@store/lib/types";
 
+export const MAX_JEWELLERY_WEIGHT = 10000;
+
 export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function round3(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+/**
+ * Sanitizes weight inputs up to 3 decimal places (e.g. 1.756), rejecting NaN,
+ * Infinity, negative numbers, and extreme overflow payloads.
+ */
+export function sanitizeWeightFloat(raw: unknown, maxWeight = MAX_JEWELLERY_WEIGHT): number {
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return round3(Math.min(num, maxWeight));
+}
+
+export function isSafeWeightValue(val: number, maxWeight = MAX_JEWELLERY_WEIGHT): boolean {
+  return (
+    Number.isFinite(val) &&
+    val >= 0 &&
+    val <= maxWeight &&
+    Math.abs(val * 1000 - Math.round(val * 1000)) < 1e-6
+  );
 }
 
 export function roundRupees(value: number): number {
@@ -58,14 +84,18 @@ export type ComponentCostBreakdown = {
 };
 
 export function calcComponentCost(comp: MetalComponent, rates: GoldRatesInput): ComponentCostBreakdown {
-  const net = Math.max(0, Number(comp.netWeight) || 0);
-  const gross = Math.max(net, Number(comp.grossWeight) || 0);
+  const net = sanitizeWeightFloat(comp.netWeight);
+  const gross = Math.max(net, sanitizeWeightFloat(comp.grossWeight));
   const gramFactor = comp.weightUnit === "ct" ? 0.2 : 1;
 
   const effectiveRate =
     comp.materialType === "gold" && comp.useLiveRate
       ? getRateForPurity(comp.purity, comp.purityPercentage, rates)
-      : Math.max(0, Number(comp.ratePerUnit) || 0);
+      : comp.materialType === "diamond" && comp.useLiveRate !== false
+        ? findOtherRate(rates, "diamond", 65000, "ct").rate
+        : comp.materialType === "gemstone" && comp.useLiveRate !== false
+          ? findOtherRate(rates, "stone", 18000, "ct").rate
+          : Math.max(0, Number(comp.ratePerUnit) || 0);
 
   const autoPrice = effectiveRate > 0 ? mulMoney(net, effectiveRate) : Math.max(0, roundRupees(Number(comp.price) || 0));
   const storedPrice = Math.max(0, roundRupees(Number(comp.price) || 0));
@@ -90,8 +120,8 @@ export function calcComponentCost(comp: MetalComponent, rates: GoldRatesInput): 
     isOverridden,
     overrideDiff: effectivePrice - autoPrice,
     makingAmount,
-    netGrams: round2(net * gramFactor),
-    grossGrams: round2(gross * gramFactor),
+    netGrams: round3(net * gramFactor),
+    grossGrams: round3(gross * gramFactor),
   };
 }
 
@@ -150,8 +180,8 @@ export type JewelleryCostingResult = {
 export function calcJewelleryCosting(input: JewelleryCostingInput): JewelleryCostingResult {
   const hasComponents = input.components.length > 0;
 
-  let grossWeightGrams = Math.max(0, Number(input.grossWeightGrams) || 0);
-  let netMetalWeightGrams = Math.max(0, Number(input.netWeightGrams) || 0);
+  let grossWeightGrams = sanitizeWeightFloat(input.grossWeightGrams);
+  let netMetalWeightGrams = sanitizeWeightFloat(input.netWeightGrams);
   let totalDiamondCarats = 0;
   let totalStoneCarats = 0;
 
@@ -196,8 +226,8 @@ export function calcJewelleryCosting(input: JewelleryCostingInput): JewelleryCos
         componentMakingTotal += breakdown.makingAmount;
       }
     }
-    if (compGrossSum > 0) grossWeightGrams = round2(compGrossSum);
-    if (compNetMetalSum > 0) netMetalWeightGrams = round2(compNetMetalSum);
+    if (compGrossSum > 0) grossWeightGrams = round3(compGrossSum);
+    if (compNetMetalSum > 0) netMetalWeightGrams = round3(compNetMetalSum);
     if (input.stoneCharges > 0 && diamondValue + stoneValue === 0) {
       stoneValue = roundRupees(input.stoneCharges);
     }
@@ -265,10 +295,10 @@ export function calcJewelleryCosting(input: JewelleryCostingInput): JewelleryCos
     hasCost && effectiveSellingPrice > 0 ? round2((profitAmount! / effectiveSellingPrice) * 100) : null;
 
   return {
-    grossWeightGrams: round2(grossWeightGrams),
-    netMetalWeightGrams: round2(netMetalWeightGrams),
-    totalDiamondCarats: round2(totalDiamondCarats),
-    totalStoneCarats: round2(totalStoneCarats),
+    grossWeightGrams: round3(grossWeightGrams),
+    netMetalWeightGrams: round3(netMetalWeightGrams),
+    totalDiamondCarats: round3(totalDiamondCarats),
+    totalStoneCarats: round3(totalStoneCarats),
     goldValue: roundRupees(goldValue),
     diamondValue: roundRupees(diamondValue),
     stoneValue: roundRupees(stoneValue),

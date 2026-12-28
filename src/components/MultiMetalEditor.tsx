@@ -7,14 +7,33 @@ import {
   findOtherRate,
   getRateForPurity,
   mulMoney,
-  round2,
+  round3,
 } from "@/lib/jewelleryCosting";
 import {
   builderCompactInputCls,
   builderLabelCls,
 } from "@/components/product-builder/CollapsibleSection";
+import { WeightInput } from "@/components/product-builder/WeightInput";
 import type { GoldRatesInput } from "@store/lib/goldPricing";
-import type { MaterialComponentType, MetalComponent } from "@store/lib/types";
+import type { MakingChargeMode, MaterialComponentType, MetalComponent } from "@store/lib/types";
+
+const DIAMOND_TYPE_OPTIONS = [
+  "Natural",
+  "Lab Grown",
+  "CVD Lab Grown",
+  "Solitaire",
+  "Polki (Uncut)",
+  "Rose Cut",
+] as const;
+
+const DIAMOND_QUALITY_OPTIONS = [
+  "VVS-EF",
+  "VVS1-D",
+  "VS-GH",
+  "FG-SI",
+  "GH-SI",
+  "IJ-SI",
+] as const;
 
 const MATERIAL_META: Record<
   MaterialComponentType,
@@ -45,6 +64,8 @@ export function summarizeMetalComponents(
   gstPercent: number,
   fallbackMakingPercent: number,
   rates: GoldRatesInput = { gold24kPer10g: 130550, gold18kPer10g: 94950, gold14kPer10g: 73850 },
+  makingChargeType: MakingChargeMode = "percentage",
+  makingChargeValue?: number,
 ) {
   let totalNetGrams = 0;
   let totalGrossGrams = 0;
@@ -82,9 +103,16 @@ export function summarizeMetalComponents(
     }
   }
 
-  if (!hasComponentMaking && fallbackMakingPercent > 0) {
-    const preciousBase = goldValue + silverValue + (otherMetalsValue > 0 ? 0 : 0);
-    totalMakingCharges = Math.round((preciousBase * fallbackMakingPercent) / 100);
+  const effectiveMakingVal = makingChargeValue != null ? Math.max(0, Number(makingChargeValue) || 0) : Math.max(0, Number(fallbackMakingPercent) || 0);
+  const preciousBase = goldValue + silverValue;
+  if (makingChargeType === "fixed") {
+    totalMakingCharges = Math.round(effectiveMakingVal);
+  } else if (makingChargeType === "per_gram") {
+    totalMakingCharges = mulMoney(totalNetGrams, effectiveMakingVal);
+  } else if (makingChargeType === "per_component") {
+    // Keep component sum
+  } else if (!hasComponentMaking || effectiveMakingVal > 0) {
+    totalMakingCharges = Math.round((preciousBase * effectiveMakingVal) / 100);
   }
 
   const subtotal = Math.round(totalMetalAndStoneValue + totalMakingCharges);
@@ -92,9 +120,9 @@ export function summarizeMetalComponents(
   const totalWithGst = subtotal + gst;
 
   return {
-    totalNetGrams: round2(totalNetGrams),
-    totalGrossGrams: round2(totalGrossGrams),
-    totalDiamondCarats: round2(totalDiamondCarats),
+    totalNetGrams: round3(totalNetGrams),
+    totalGrossGrams: round3(totalGrossGrams),
+    totalDiamondCarats: round3(totalDiamondCarats),
     goldValue: Math.round(goldValue),
     diamondValue: Math.round(diamondValue),
     stoneValue: Math.round(stoneValue),
@@ -126,37 +154,31 @@ function createPresetComponent(type: MaterialComponentType, rates: GoldRatesInpu
       price: mulMoney(netWeight, rate),
       isManualPriceOverride: false,
       useLiveRate: true,
-      makingChargeType: "percentage",
-      makingChargeValue: 12,
+      makingChargeType: "fixed",
+      makingChargeValue: 0,
       finish: "High Polish",
     };
   }
   if (type === "diamond") {
     const live = findOtherRate(rates, "diamond", 65000, "ct");
     const netWeight = 0.45;
+    const basePrice = mulMoney(netWeight, live.rate);
     return {
       id: uid(),
       materialType: "diamond",
-      name: live.name || "Natural Solitaire & Accent Diamonds",
+      name: live.name || "Natural Diamond",
+      diamondType: "Natural",
       purity: "VVS-EF",
-      colour: "D-F",
+      quality: "VVS-EF",
       grossWeight: netWeight,
       netWeight,
       weightUnit: "ct",
       ratePerUnit: live.rate,
-      price: mulMoney(netWeight, live.rate),
+      price: basePrice,
       isManualPriceOverride: false,
-      useLiveRate: false,
+      useLiveRate: true,
       makingChargeType: "fixed",
       makingChargeValue: 0,
-      quality: "VVS-EF",
-      diamondType: "Natural",
-      diamondCut: "Excellent",
-      diamondClarity: "VVS1",
-      diamondColour: "E",
-      shapeCut: "Round Brilliant",
-      stoneCount: 1,
-      certificate: "IGI",
     };
   }
   if (type === "silver") {
@@ -177,7 +199,7 @@ function createPresetComponent(type: MaterialComponentType, rates: GoldRatesInpu
       isManualPriceOverride: false,
       useLiveRate: false,
       makingChargeType: "fixed",
-      makingChargeValue: 250,
+      makingChargeValue: 0,
       finish: "Rhodium Plated",
     };
   }
@@ -198,8 +220,8 @@ function createPresetComponent(type: MaterialComponentType, rates: GoldRatesInpu
       price: mulMoney(netWeight, live.rate),
       isManualPriceOverride: false,
       useLiveRate: false,
-      makingChargeType: "percentage",
-      makingChargeValue: 14,
+      makingChargeType: "fixed",
+      makingChargeValue: 0,
       finish: "High Polish",
     };
   }
@@ -209,23 +231,17 @@ function createPresetComponent(type: MaterialComponentType, rates: GoldRatesInpu
     return {
       id: uid(),
       materialType: "gemstone",
-      name: live.name || "Natural Zambian Emerald",
-      purity: "AAA",
-      colour: "Emerald Green",
+      name: live.name || "Color Stone",
       grossWeight: netWeight,
       netWeight,
       weightUnit: "ct",
       ratePerUnit: live.rate,
       price: mulMoney(netWeight, live.rate),
       isManualPriceOverride: false,
-      useLiveRate: false,
+      useLiveRate: true,
       makingChargeType: "fixed",
       makingChargeValue: 0,
-      quality: "AAA",
       colorStone: "Emerald",
-      stoneType: "Natural Gemstone",
-      shapeCut: "Oval",
-      stoneCount: 1,
     };
   }
   return {
@@ -253,6 +269,8 @@ export function MultiMetalEditor({
   liveRates,
   gstPercent,
   fallbackMakingPercent,
+  makingChargeType = "percentage",
+  makingChargeValue,
   autoSync = false,
   onToggleAutoSync,
   onChange,
@@ -262,6 +280,8 @@ export function MultiMetalEditor({
   liveRates: GoldRatesInput;
   gstPercent: number;
   fallbackMakingPercent: number;
+  makingChargeType?: MakingChargeMode;
+  makingChargeValue?: number;
   autoSync?: boolean;
   onToggleAutoSync?: (enabled: boolean) => void;
   onChange: (next: MetalComponent[]) => void;
@@ -269,11 +289,26 @@ export function MultiMetalEditor({
 }) {
   const [expandedAdvanced, setExpandedAdvanced] = useState<Record<string, boolean>>({});
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const summary = summarizeMetalComponents(components, gstPercent, fallbackMakingPercent, liveRates);
+  const summary = summarizeMetalComponents(
+    components,
+    gstPercent,
+    fallbackMakingPercent,
+    liveRates,
+    makingChargeType,
+    makingChargeValue,
+  );
+  const card5MakingLabel =
+    makingChargeType === "fixed"
+      ? "Fixed"
+      : makingChargeType === "per_gram"
+        ? `₹${Number(makingChargeValue ?? 0).toLocaleString("en-IN")}/g`
+        : makingChargeType === "per_component"
+          ? "Per Component"
+          : `${makingChargeValue ?? fallbackMakingPercent}%`;
 
   const addComponent = (type: MaterialComponentType) => {
     const created = createPresetComponent(type, liveRates);
-    if (type === "diamond" || type === "gemstone" || type === "custom") {
+    if (type === "custom") {
       setExpandedAdvanced((prev) => ({ ...prev, [created.id]: true }));
     }
     onChange([...components, created]);
@@ -295,6 +330,10 @@ export function MultiMetalEditor({
 
         if (next.materialType === "gold" && next.useLiveRate) {
           next.ratePerUnit = getGoldRatePerGram(next.purity, next.purityPercentage, liveRates);
+        } else if (next.materialType === "diamond" && next.useLiveRate !== false) {
+          next.ratePerUnit = findOtherRate(liveRates, "diamond", 65000, "ct").rate;
+        } else if (next.materialType === "gemstone" && next.useLiveRate !== false) {
+          next.ratePerUnit = findOtherRate(liveRates, "stone", 18000, "ct").rate;
         }
 
         if (!next.isManualPriceOverride && (next.ratePerUnit ?? 0) > 0) {
@@ -342,6 +381,19 @@ export function MultiMetalEditor({
     setPendingDeleteId(null);
   };
 
+  const switchMaterialType = (id: string, nextType: MaterialComponentType) => {
+    const preset = createPresetComponent(nextType, liveRates);
+    onChange(
+      components.map((comp) => {
+        if (comp.id !== id) return comp;
+        return {
+          ...preset,
+          id: comp.id,
+        };
+      }),
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* Quick-add Bar */}
@@ -376,13 +428,6 @@ export function MultiMetalEditor({
           </button>
           <button
             type="button"
-            onClick={() => addComponent("platinum")}
-            className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100"
-          >
-            + Platinum
-          </button>
-          <button
-            type="button"
             onClick={() => addComponent("gemstone")}
             className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
           >
@@ -391,7 +436,7 @@ export function MultiMetalEditor({
           <button
             type="button"
             onClick={() => addComponent("custom")}
-            className="rounded-xl border border-[#0A0A0A] bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90"
+            className="rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3 py-1.5 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
           >
             + Custom Metal / Material
           </button>
@@ -410,8 +455,7 @@ export function MultiMetalEditor({
             const meta = MATERIAL_META[comp.materialType] ?? MATERIAL_META.custom;
             const isAdvOpen = Boolean(expandedAdvanced[comp.id]);
             const cost = calcComponentCost(comp, liveRates);
-            const netGramsEquiv = comp.weightUnit === "ct" ? round2((Number(comp.netWeight) || 0) * 0.2) : null;
-            const grossInvalid = (Number(comp.grossWeight) || 0) > 0 && (Number(comp.netWeight) || 0) > (Number(comp.grossWeight) || 0);
+            const netGramsEquiv = comp.weightUnit === "ct" ? round3((Number(comp.netWeight) || 0) * 0.2) : null;
 
             return (
               <div
@@ -430,6 +474,16 @@ export function MultiMetalEditor({
                         : meta.label}
                     </span>
                     <span className="text-xs font-semibold text-[#0A0A0A]">{comp.name || "Untitled Component"}</span>
+                    {comp.materialType === "diamond" && comp.diamondType && (
+                      <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800 ring-1 ring-sky-200">
+                        {comp.diamondType}
+                      </span>
+                    )}
+                    {comp.materialType === "diamond" && (comp.quality || comp.purity) && (
+                      <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800 ring-1 ring-sky-200">
+                        {comp.quality || comp.purity}
+                      </span>
+                    )}
                     <span className="rounded-lg bg-white px-2.5 py-0.5 text-xs font-bold text-[#7F5416] ring-1 ring-[#E6DFCF]">
                       {formatPrice(cost.effectivePrice)}
                     </span>
@@ -448,13 +502,15 @@ export function MultiMetalEditor({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedAdvanced((prev) => ({ ...prev, [comp.id]: !prev[comp.id] }))}
-                      className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0A0A0A] hover:border-[#D4AF37]"
-                    >
-                      {isAdvOpen ? "Hide Advanced" : "Advanced Fields"}
-                    </button>
+                    {comp.materialType !== "diamond" && comp.materialType !== "gemstone" && (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedAdvanced((prev) => ({ ...prev, [comp.id]: !prev[comp.id] }))}
+                        className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0A0A0A] hover:border-[#D4AF37]"
+                      >
+                        {isAdvOpen ? "Hide Advanced" : "Advanced Fields"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={idx === 0}
@@ -509,57 +565,269 @@ export function MultiMetalEditor({
                   </div>
                 </div>
 
-                {/* Row 1 & Row 2: Component Identity, Finish, Size & Unit */}
-                <div className="mt-3.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    Material Type
+                {comp.materialType === "diamond" || comp.materialType === "gemstone" ? (() => {
+                  const isStone = comp.materialType === "gemstone";
+                  const liveUnitRate = findOtherRate(
+                    liveRates,
+                    isStone ? "stone" : "diamond",
+                    isStone ? 18000 : 65000,
+                    "ct",
+                  ).rate;
+                  const isManual = Boolean(comp.isManualPriceOverride);
+                  const currentDisplayPrice = isManual
+                    ? Math.max(0, Math.round(Number(comp.price) || 0))
+                    : cost.effectivePrice;
+
+                  return (
+                    <div
+                      className={`mt-3 grid items-start gap-2.5 sm:grid-cols-2 ${
+                        isStone ? "lg:grid-cols-5" : "lg:grid-cols-3"
+                      }`}
+                    >
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                          Material Type
+                        </span>
+                        <select
+                          value={comp.materialType}
+                          onChange={(e) =>
+                            switchMaterialType(comp.id, e.target.value as MaterialComponentType)
+                          }
+                          className={builderCompactInputCls}
+                        >
+                          <option value="gold">Gold</option>
+                          <option value="diamond">Diamond</option>
+                          <option value="silver">Silver</option>
+                          <option value="gemstone">Color Stone</option>
+                          <option value="custom">Custom / Other</option>
+                        </select>
+                      </label>
+
+                      {!isStone && (
+                        <>
+                          <label className="flex flex-col">
+                            <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                              Diamond Type
+                            </span>
+                            <input
+                              type="text"
+                              list={`diamond-type-list-${comp.id}`}
+                              maxLength={60}
+                              value={comp.diamondType ?? ""}
+                              onChange={(e) => {
+                                const nextType = e.target.value;
+                                const trimmed = nextType.trim();
+                                const isDefaultName =
+                                  !comp.name ||
+                                  comp.name === "Diamond" ||
+                                  comp.name === "Natural Diamond" ||
+                                  DIAMOND_TYPE_OPTIONS.some(
+                                    (opt) => comp.name === opt || comp.name === `${opt} Diamond`,
+                                  );
+                                updateComponent(comp.id, {
+                                  diamondType: nextType,
+                                  ...(isDefaultName
+                                    ? { name: trimmed ? `${trimmed} Diamond` : "Diamond" }
+                                    : {}),
+                                });
+                              }}
+                              placeholder="Natural / Lab Grown"
+                              className={builderCompactInputCls}
+                            />
+                            <datalist id={`diamond-type-list-${comp.id}`}>
+                              {DIAMOND_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt} />
+                              ))}
+                            </datalist>
+                          </label>
+
+                          <label className="flex flex-col">
+                            <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                              Purity / Quality
+                            </span>
+                            <input
+                              type="text"
+                              list={`diamond-quality-list-${comp.id}`}
+                              maxLength={60}
+                              value={comp.quality ?? comp.purity ?? ""}
+                              onChange={(e) => {
+                                const nextQuality = e.target.value;
+                                updateComponent(comp.id, {
+                                  quality: nextQuality,
+                                  purity: nextQuality,
+                                });
+                              }}
+                              placeholder="e.g. VVS-EF / FG-SI"
+                              className={builderCompactInputCls}
+                            />
+                            <datalist id={`diamond-quality-list-${comp.id}`}>
+                              {DIAMOND_QUALITY_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt} />
+                              ))}
+                            </datalist>
+                          </label>
+                        </>
+                      )}
+
+                      {isStone && (
+                        <label className="flex flex-col">
+                          <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                            Stone Name *
+                          </span>
+                          <input
+                            type="text"
+                            value={comp.name}
+                            onChange={(e) =>
+                              updateComponent(comp.id, { name: e.target.value, colorStone: e.target.value })
+                            }
+                            placeholder="Emerald / Coral"
+                            className={builderCompactInputCls}
+                          />
+                        </label>
+                      )}
+
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                          <span>{isStone ? "Weight (ct) *" : "Diamond Wt (ct) *"}</span>
+                          {netGramsEquiv != null && (
+                            <span className="font-normal normal-case text-[#786D5E]">{netGramsEquiv}g</span>
+                          )}
+                        </span>
+                        <WeightInput
+                          value={comp.netWeight}
+                          onChange={(weight) => {
+                            updateComponent(comp.id, {
+                              netWeight: weight,
+                              grossWeight: weight,
+                              weightUnit: "ct",
+                              ratePerUnit: liveUnitRate,
+                              useLiveRate: true,
+                              makingChargeValue: 0,
+                            });
+                          }}
+                          placeholder="e.g. 1.756"
+                          className={builderCompactInputCls}
+                        />
+                      </label>
+
+                      <div className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                          Price Mode
+                        </span>
+                        <div className="mt-1 grid h-8 grid-cols-2 gap-1 rounded-lg border border-[#E5DEC9] bg-white p-0.5">
+                          <button
+                            type="button"
+                            aria-pressed={!isManual}
+                            onClick={() => resetComponentOverride(comp.id)}
+                            className={`rounded-md text-[10px] font-semibold transition-colors ${
+                              !isManual
+                                ? "bg-[#F7F4EC] text-[#7F5416] ring-1 ring-[#D4AF37]/60"
+                                : "text-[#786D5E] hover:text-[#0A0A0A]"
+                            }`}
+                          >
+                            Auto
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={isManual}
+                            onClick={() =>
+                              updateComponent(comp.id, {
+                                isManualPriceOverride: true,
+                                price: currentDisplayPrice,
+                              })
+                            }
+                            className={`rounded-md text-[10px] font-semibold transition-colors ${
+                              isManual
+                                ? "bg-[#F7F4EC] text-[#7F5416] ring-1 ring-[#D4AF37]/60"
+                                : "text-[#786D5E] hover:text-[#0A0A0A]"
+                            }`}
+                          >
+                            Manual
+                          </button>
+                        </div>
+                      </div>
+
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                          <span>{isStone ? "Stone Price (₹)" : "Diamond Price (₹)"}</span>
+                          <span className="font-normal normal-case text-[#786D5E]">
+                            {formatPrice(liveUnitRate)}/ct
+                          </span>
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          readOnly={!isManual}
+                          value={currentDisplayPrice}
+                          onChange={(e) => {
+                            if (!isManual) return;
+                            updateComponent(comp.id, {
+                              isManualPriceOverride: true,
+                              price: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            });
+                          }}
+                          className={`${builderCompactInputCls} font-bold text-[#7F5416] ${
+                            !isManual ? "cursor-not-allowed bg-[#F7F4EC]/60" : ""
+                          }`}
+                        />
+                      </label>
+                    </div>
+                  );
+                })() : (
+                  <>
+                {/* Row 1: Identity & Purity */}
+                <div className="mt-3 grid items-start gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                      Material Type
+                    </span>
                     <select
                       value={comp.materialType}
-                      onChange={(e) => {
-                        const nextType = e.target.value as MaterialComponentType;
-                        updateComponent(comp.id, {
-                          materialType: nextType,
-                          weightUnit: MATERIAL_META[nextType].defaultUnit,
-                          useLiveRate: nextType === "gold",
-                          isManualPriceOverride: false,
-                        });
-                      }}
+                      onChange={(e) =>
+                        switchMaterialType(comp.id, e.target.value as MaterialComponentType)
+                      }
                       className={builderCompactInputCls}
                     >
                       <option value="gold">Gold</option>
                       <option value="diamond">Diamond</option>
                       <option value="silver">Silver</option>
-                      <option value="platinum">Platinum</option>
                       <option value="gemstone">Color Stone</option>
-                      <option value="custom">Custom / Other Material</option>
+                      <option value="custom">Custom / Other</option>
                     </select>
                   </label>
 
-                  <label className={`${builderLabelCls} lg:col-span-5`}>
-                    {comp.materialType === "gemstone" ? "Stone Name *" : "Component Title *"}
+                  <label className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                      Component Title *
+                    </span>
                     <input
                       type="text"
                       value={comp.name}
                       onChange={(e) => updateComponent(comp.id, { name: e.target.value })}
-                      placeholder="e.g. 18K Rose Gold Base"
+                      placeholder="e.g. 22K Yellow Gold"
                       className={builderCompactInputCls}
                     />
                   </label>
 
                   {comp.materialType === "custom" ? (
-                    <label className={`${builderLabelCls} sm:col-span-2 lg:col-span-4`}>
-                      Custom Material Name
+                    <label className="flex flex-col">
+                      <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                        Custom Material
+                      </span>
                       <input
                         type="text"
                         value={comp.customMaterialName ?? ""}
                         onChange={(e) => updateComponent(comp.id, { customMaterialName: e.target.value })}
-                        placeholder="e.g. Palladium, Titanium, Kundan"
+                        placeholder="e.g. Palladium, Kundan"
                         className={builderCompactInputCls}
                       />
                     </label>
                   ) : (
-                    <label className={`${builderLabelCls} sm:col-span-2 lg:col-span-4`}>
-                      Purity / Grade
+                    <label className="flex flex-col">
+                      <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                        Purity / Grade
+                      </span>
                       <input
                         type="text"
                         value={comp.purity ?? ""}
@@ -583,36 +851,49 @@ export function MultiMetalEditor({
                                         : comp.purityPercentage;
                           updateComponent(comp.id, { purity: val, purityPercentage: inferredPct });
                         }}
-                        placeholder="22K / 18K / 925 / VVS-EF"
+                        placeholder="22K / 18K / 925"
                         className={builderCompactInputCls}
                       />
                     </label>
                   )}
 
-                  <label className={`${builderLabelCls} lg:col-span-4`}>
-                    Colour / Tone
+                  <label className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                      Colour / Tone
+                    </span>
                     <input
                       type="text"
                       value={comp.colour ?? ""}
                       onChange={(e) => updateComponent(comp.id, { colour: e.target.value })}
-                      placeholder="Yellow Gold / D-F / Emerald"
+                      placeholder="Yellow Gold / Silver"
                       className={builderCompactInputCls}
                     />
                   </label>
+                </div>
 
-                  <label className={`${builderLabelCls} lg:col-span-5`}>
-                    Size / Length
+                {/* Row 2: Size, Weight(s) & Rate */}
+                <div
+                  className={`mt-2.5 grid items-start gap-2.5 sm:grid-cols-2 ${
+                    comp.materialType === "gold" ? "lg:grid-cols-5" : "lg:grid-cols-4"
+                  }`}
+                >
+                  <label className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                      Size / Length
+                    </span>
                     <input
                       type="text"
                       value={comp.sizeOrLength ?? ""}
                       onChange={(e) => updateComponent(comp.id, { sizeOrLength: e.target.value })}
-                      placeholder="Size 14 / 45 cm / 2.5 mm"
+                      placeholder="Size 14 / 45 cm"
                       className={builderCompactInputCls}
                     />
                   </label>
 
-                  <label className={`${builderLabelCls} sm:col-span-2 lg:col-span-3`}>
-                    Weight Unit
+                  <label className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                      Weight Unit
+                    </span>
                     <select
                       value={comp.weightUnit}
                       onChange={(e) => updateComponent(comp.id, { weightUnit: e.target.value as "g" | "ct" })}
@@ -622,49 +903,102 @@ export function MultiMetalEditor({
                       <option value="ct">Carats (ct)</option>
                     </select>
                   </label>
-                </div>
 
-                {/* Row 3 & Row 4: Weights, Rate, Component Price & Making Charges */}
-                <div className="mt-3 grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-12">
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    Gross Wt ({comp.weightUnit})
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={comp.grossWeight}
-                      onChange={(e) => updateComponent(comp.id, { grossWeight: Number(e.target.value) || 0 })}
-                      className={`${builderCompactInputCls} ${grossInvalid ? "border-rose-400" : ""}`}
-                    />
-                  </label>
+                  {comp.materialType === "gold" ? (
+                    <>
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                          Gross Wt ({comp.weightUnit})
+                        </span>
+                        <WeightInput
+                          value={comp.grossWeight}
+                          onChange={(weight) =>
+                            updateComponent(comp.id, {
+                              grossWeight: weight,
+                            })
+                          }
+                          className={`${builderCompactInputCls} ${
+                            (Number(comp.grossWeight) || 0) > 0 && (Number(comp.netWeight) || 0) > (Number(comp.grossWeight) || 0)
+                              ? "border-rose-400"
+                              : ""
+                          }`}
+                        />
+                      </label>
 
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    {comp.materialType === "diamond" ? "Carat / Net Wt" : `Net Wt (${comp.weightUnit})`}
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={comp.netWeight}
-                      onChange={(e) => updateComponent(comp.id, { netWeight: Number(e.target.value) || 0 })}
-                      className={`${builderCompactInputCls} ${grossInvalid ? "border-rose-400" : ""}`}
-                    />
-                    {grossInvalid && (
-                      <span className="mt-1 block text-[10px] font-medium normal-case text-rose-600">
-                        Net wt exceeds gross wt
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                          <span>Net Wt ({comp.weightUnit})</span>
+                          {(Number(comp.grossWeight) || 0) > 0 &&
+                          (Number(comp.netWeight) || 0) > (Number(comp.grossWeight) || 0) ? (
+                            <span className="font-semibold normal-case text-rose-600">Net &gt; Gross</span>
+                          ) : (
+                            netGramsEquiv != null && (
+                              <span className="font-normal normal-case text-[#786D5E]">= {netGramsEquiv}g</span>
+                            )
+                          )}
+                        </span>
+                        <WeightInput
+                          value={comp.netWeight}
+                          onChange={(weight) =>
+                            updateComponent(comp.id, {
+                              netWeight: weight,
+                            })
+                          }
+                          className={`${builderCompactInputCls} ${
+                            (Number(comp.grossWeight) || 0) > 0 && (Number(comp.netWeight) || 0) > (Number(comp.grossWeight) || 0)
+                              ? "border-rose-400"
+                              : ""
+                          }`}
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <label className="flex flex-col">
+                      <span className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                        <span>Weight ({comp.weightUnit})</span>
+                        {netGramsEquiv != null && (
+                          <span className="font-normal normal-case text-[#786D5E]">= {netGramsEquiv}g</span>
+                        )}
                       </span>
-                    )}
-                    {!grossInvalid && netGramsEquiv != null && (
-                      <span className="mt-1 block text-[10px] font-normal normal-case text-[#786D5E]">
-                        = {netGramsEquiv} g
-                      </span>
-                    )}
-                  </label>
+                      <WeightInput
+                        value={comp.netWeight}
+                        onChange={(weight) => {
+                          updateComponent(comp.id, {
+                            netWeight: weight,
+                            grossWeight: weight,
+                          });
+                        }}
+                        className={builderCompactInputCls}
+                      />
+                    </label>
+                  )}
 
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    Rate (₹/{comp.weightUnit})
+                  <div className="flex flex-col">
+                    <div className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                      <label htmlFor={`rate-${comp.id}`}>Rate (₹/{comp.weightUnit})</label>
+                      {(comp.materialType === "gold" || comp.materialType === "silver") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateComponent(comp.id, {
+                              useLiveRate: comp.materialType === "gold",
+                              isManualPriceOverride: false,
+                              ratePerUnit:
+                                comp.materialType === "gold"
+                                  ? getGoldRatePerGram(comp.purity, comp.purityPercentage, liveRates)
+                                  : findOtherRate(liveRates, "silver", 120, "g").rate,
+                            })
+                          }
+                          className="font-semibold normal-case text-[#7F5416] hover:underline"
+                        >
+                          Live {comp.materialType === "gold" ? comp.purity || "gold" : "silver"}
+                        </button>
+                      )}
+                    </div>
                     <input
+                      id={`rate-${comp.id}`}
                       type="number"
-                      step="1"
+                      step="any"
                       min="0"
                       value={comp.ratePerUnit ?? 0}
                       onChange={(e) =>
@@ -676,28 +1010,25 @@ export function MultiMetalEditor({
                       }
                       className={builderCompactInputCls}
                     />
-                    {comp.materialType === "gold" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateComponent(comp.id, {
-                            useLiveRate: true,
-                            isManualPriceOverride: false,
-                            ratePerUnit: getGoldRatePerGram(comp.purity, comp.purityPercentage, liveRates),
-                          })
-                        }
-                        className="mt-1 block text-left text-[10px] font-semibold normal-case text-[#7F5416] hover:underline"
-                      >
-                        Use live {comp.purity || "gold"} rate
-                      </button>
-                    )}
-                  </label>
+                  </div>
+                </div>
 
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    Component Price (₹)
+                {/* Row 3: Price, Making & Subtotal */}
+                <div
+                  className={`mt-2.5 grid items-start gap-2.5 sm:grid-cols-2 ${
+                    makingChargeType === "per_component" && comp.materialType !== "gold" ? "lg:grid-cols-4" : ""
+                  }`}
+                >
+                  <label className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                      <span>Price (₹)</span>
+                      <span className="font-normal normal-case text-[#786D5E]">
+                        Auto: {formatPrice(cost.autoPrice)}
+                      </span>
+                    </span>
                     <input
                       type="number"
-                      step="1"
+                      step="any"
                       min="0"
                       value={comp.price}
                       onChange={(e) =>
@@ -707,52 +1038,66 @@ export function MultiMetalEditor({
                       }
                       className={`${builderCompactInputCls} font-bold text-[#7F5416]`}
                     />
-                    <span className="mt-1 block text-[10px] font-normal normal-case text-[#786D5E]">
-                      Auto: {formatPrice(cost.autoPrice)}
-                    </span>
                   </label>
 
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    Making Mode
-                    <select
-                      value={comp.makingChargeType ?? "percentage"}
-                      onChange={(e) =>
-                        updateComponent(comp.id, {
-                          makingChargeType: e.target.value as "percentage" | "fixed" | "per_gram",
-                        })
-                      }
-                      className={builderCompactInputCls}
-                    >
-                      <option value="percentage">Percentage (%)</option>
-                      <option value="fixed">Fixed Amount (₹)</option>
-                      <option value="per_gram">Per Gram (₹/g)</option>
-                    </select>
-                  </label>
-
-                  <label className={`${builderLabelCls} lg:col-span-3`}>
-                    Making Value ({comp.makingChargeType === "fixed" ? "₹" : comp.makingChargeType === "per_gram" ? "₹/g" : "%"})
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={comp.makingChargeValue ?? 0}
-                      onChange={(e) =>
-                        updateComponent(comp.id, { makingChargeValue: Number(e.target.value) || 0 })
-                      }
-                      className={builderCompactInputCls}
-                    />
-                  </label>
-
-                  <div className="sm:col-span-2 lg:col-span-6 lg:self-end">
-                    <div className="flex h-9 items-center justify-between rounded-xl border border-[#E6DFCF] bg-white px-3 text-xs">
-                      <span className="text-[#786D5E]">
-                        Material + Making
-                      </span>
-                      <span className="font-bold text-[#0A0A0A]">
-                        {formatPrice(cost.effectivePrice)} + {formatPrice(cost.makingAmount)} ={" "}
-                        <span className="text-[#7F5416]">
-                          {formatPrice(cost.effectivePrice + cost.makingAmount)}
+                  {makingChargeType === "per_component" && comp.materialType !== "gold" && (
+                    <>
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                          Making Mode
                         </span>
+                        <select
+                          value={comp.makingChargeType ?? "percentage"}
+                          onChange={(e) =>
+                            updateComponent(comp.id, {
+                              makingChargeType: e.target.value as "percentage" | "fixed" | "per_gram",
+                            })
+                          }
+                          className={builderCompactInputCls}
+                        >
+                          <option value="percentage">Percentage (%)</option>
+                          <option value="fixed">Fixed Amount (₹)</option>
+                          <option value="per_gram">Per Gram (₹/g)</option>
+                        </select>
+                      </label>
+
+                      <label className="flex flex-col">
+                        <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                          Making ({comp.makingChargeType === "fixed" ? "₹" : comp.makingChargeType === "per_gram" ? "₹/g" : "%"})
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={comp.makingChargeValue ?? 0}
+                          onChange={(e) =>
+                            updateComponent(comp.id, { makingChargeValue: Number(e.target.value) || 0 })
+                          }
+                          className={builderCompactInputCls}
+                        />
+                      </label>
+                    </>
+                  )}
+
+                  <div className="flex flex-col">
+                    <span className={`${builderLabelCls} flex h-4 items-center justify-between gap-1 whitespace-nowrap`}>
+                      <span>Total</span>
+                      {makingChargeType === "per_component" && comp.materialType !== "gold" && (
+                        <span className="truncate font-normal normal-case text-[#786D5E]">
+                          +{formatPrice(cost.makingAmount)} mk
+                        </span>
+                      )}
+                    </span>
+                    <div className="mt-1 flex h-8 items-center justify-between rounded-lg border border-[#E6DFCF] bg-[#F7F4EC]/50 px-2.5 text-[11px]">
+                      <span className="text-[#786D5E]">
+                        {makingChargeType === "per_component" && comp.materialType !== "gold" ? "Net + Mk" : "Metal Value"}
+                      </span>
+                      <span className="font-bold text-[#7F5416]">
+                        {formatPrice(
+                          makingChargeType === "per_component" && comp.materialType !== "gold"
+                            ? cost.effectivePrice + cost.makingAmount
+                            : cost.effectivePrice,
+                        )}
                       </span>
                     </div>
                   </div>
@@ -761,174 +1106,11 @@ export function MultiMetalEditor({
                 {/* Material-Aware Collapsible Advanced Fields */}
                 {isAdvOpen && (
                   <div className="mt-3 grid gap-3 rounded-xl border border-[#E6DFCF] bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                    {comp.materialType === "diamond" ? (
-                      <>
-                        <label className={builderLabelCls}>
-                          Natural / Lab-Grown
-                          <select
-                            value={comp.diamondType ?? "Natural"}
-                            onChange={(e) => updateComponent(comp.id, { diamondType: e.target.value })}
-                            className={builderCompactInputCls}
-                          >
-                            <option value="Natural">Natural</option>
-                            <option value="Lab-Grown (CVD)">Lab-Grown (CVD)</option>
-                            <option value="Polki / Uncut">Polki / Uncut</option>
-                            <option value="Moissanite">Moissanite</option>
-                          </select>
-                        </label>
-                        <label className={builderLabelCls}>
-                          Diamond Shape
-                          <input
-                            type="text"
-                            value={comp.shapeCut ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { shapeCut: e.target.value })}
-                            placeholder="Round Brilliant / Oval / Princess"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Diamond Cut
-                          <input
-                            type="text"
-                            value={comp.diamondCut ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { diamondCut: e.target.value })}
-                            placeholder="Ideal / Excellent / Very Good"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Diamond Clarity
-                          <input
-                            type="text"
-                            value={comp.diamondClarity ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { diamondClarity: e.target.value })}
-                            placeholder="IF / VVS1 / VVS2 / VS1 / SI1"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Diamond Colour
-                          <input
-                            type="text"
-                            value={comp.diamondColour ?? comp.colour ?? ""}
-                            onChange={(e) =>
-                              updateComponent(comp.id, { diamondColour: e.target.value, colour: e.target.value })
-                            }
-                            placeholder="D / E / F / G-H"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Piece / Stone Count
-                          <input
-                            type="number"
-                            min="0"
-                            value={comp.stoneCount ?? ""}
-                            onChange={(e) =>
-                              updateComponent(comp.id, {
-                                stoneCount: e.target.value ? Math.max(0, Math.round(Number(e.target.value))) : undefined,
-                              })
-                            }
-                            placeholder="e.g. 15"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Certification Agency
-                          <input
-                            type="text"
-                            value={comp.certificate ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { certificate: e.target.value })}
-                            placeholder="IGI / GIA / SGL"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Certificate Number
-                          <input
-                            type="text"
-                            value={comp.certificateNo ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { certificateNo: e.target.value })}
-                            placeholder="IGI-8834120"
-                            className={`${builderCompactInputCls} font-mono`}
-                          />
-                        </label>
-                      </>
-                    ) : comp.materialType === "gemstone" ? (
-                      <>
-                        <label className={builderLabelCls}>
-                          Stone Type
-                          <input
-                            type="text"
-                            value={comp.stoneType ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { stoneType: e.target.value })}
-                            placeholder="Natural / Treated / Synthetic"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Color Stone Name
-                          <input
-                            type="text"
-                            value={comp.colorStone ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { colorStone: e.target.value })}
-                            placeholder="Emerald / Ruby / Sapphire"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Shape
-                          <input
-                            type="text"
-                            value={comp.shapeCut ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { shapeCut: e.target.value })}
-                            placeholder="Oval / Cushion / Pear"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Quantity (pcs)
-                          <input
-                            type="number"
-                            min="0"
-                            value={comp.stoneCount ?? ""}
-                            onChange={(e) =>
-                              updateComponent(comp.id, {
-                                stoneCount: e.target.value ? Math.max(0, Math.round(Number(e.target.value))) : undefined,
-                              })
-                            }
-                            placeholder="e.g. 2"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Quality / Origin
-                          <input
-                            type="text"
-                            value={comp.quality ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { quality: e.target.value })}
-                            placeholder="AAA / Zambian / Burmese"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                        <label className={builderLabelCls}>
-                          Certificate
-                          <input
-                            type="text"
-                            value={comp.certificate ?? ""}
-                            onChange={(e) => updateComponent(comp.id, { certificate: e.target.value })}
-                            placeholder="SGL / GII / IGI"
-                            className={builderCompactInputCls}
-                          />
-                        </label>
-                      </>
-                    ) : (
-                      <>
                         <label className={builderLabelCls}>
                           Purity (%)
                           <input
                             type="number"
-                            step="0.1"
+                            step="any"
                             min="0"
                             max="100"
                             value={comp.purityPercentage ?? ""}
@@ -976,8 +1158,6 @@ export function MultiMetalEditor({
                             className={builderCompactInputCls}
                           />
                         </label>
-                      </>
-                    )}
 
                     <label className={`${builderLabelCls} sm:col-span-2 lg:col-span-4`}>
                       Component Notes
@@ -990,6 +1170,8 @@ export function MultiMetalEditor({
                       />
                     </label>
                   </div>
+                )}
+                  </>
                 )}
               </div>
             );
@@ -1019,7 +1201,7 @@ export function MultiMetalEditor({
               )}
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4 lg:grid-cols-8">
+            <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
               <div>
                 <span className="text-[#786D5E]">Gold</span>
                 <p className="mt-0.5 font-semibold text-[#0A0A0A]">{formatPrice(summary.goldValue)}</p>
@@ -1039,7 +1221,7 @@ export function MultiMetalEditor({
                 </p>
               </div>
               <div>
-                <span className="text-[#786D5E]">Making</span>
+                <span className="text-[#786D5E]">Making ({card5MakingLabel})</span>
                 <p className="mt-0.5 font-semibold text-[#0A0A0A]">{formatPrice(summary.totalMakingCharges)}</p>
               </div>
               <div>
@@ -1066,7 +1248,7 @@ export function MultiMetalEditor({
               <button
                 type="button"
                 onClick={() => onSyncTotals(summary)}
-                className="rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90"
+                className="rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-4 py-2 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
               >
                 Sync Weights &amp; Price ({formatPrice(summary.totalWithGst)})
               </button>

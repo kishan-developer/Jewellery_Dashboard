@@ -2,9 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { AreaChart, BarList, ColumnChart } from "@/components/charts";
+import { ProductImagesEditor } from "@/components/product-builder/ProductImagesEditor";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { categorySales, monthly, totals } from "@/lib/analytics";
-import { branchesApi, financeApi, metalRatesApi, settingsApi, useAuthSession } from "@/lib/apiClient";
+import {
+  branchesApi,
+  financeApi,
+  isAuthenticated,
+  metalRatesApi,
+  paymentsApi,
+  resolveMediaUrl,
+  settingsApi,
+  uploadsApi,
+  useAuthSession,
+} from "@/lib/apiClient";
 import { bankAccountsData, branchesData, stockRecords, transactionsData } from "@/lib/dashboardData";
 import { formatCompact, formatNumber, formatPrice } from "@/lib/format";
 import { previewRepricedProduct, repriceAllManagedProducts, useManagedProducts } from "@/lib/productStore";
@@ -18,17 +29,92 @@ import type {
 } from "@store/lib/goldPricing";
 import { site } from "@store/lib/site";
 
+type LedgerPaymentMethod = "Razorpay" | "Cash" | "UPI" | "Card" | "Bank";
+type LedgerTxnType = "Sale" | "Advance" | "Cash Receipt" | "Cash Outflow" | "Purchase" | "Expense" | "Refund";
+type LedgerTxnStatus = "Settled" | "Pending Balance" | "Pending" | "Refunded" | "Failed";
+
+type LedgerRow = {
+  id: string;
+  recordId?: string;
+  source?: string;
+  date: string;
+  party: string;
+  paymentMethod: LedgerPaymentMethod;
+  channel: string;
+  type: string;
+  amount: number;
+  status: string;
+  referenceId?: string;
+  notes?: string;
+  isManual?: boolean;
+  receiptImage?: string;
+  receiptImages?: string[];
+};
+
+function inferMethodFromText(channel: string): LedgerPaymentMethod {
+  const lower = channel.toLowerCase();
+  if (lower.includes("razorpay")) return "Razorpay";
+  if (lower.includes("cash")) return "Cash";
+  if (lower.includes("upi")) return "UPI";
+  if (lower.includes("card") || lower.includes("pos")) return "Card";
+  return "Bank";
+}
+
+const initialSeedTransactions: LedgerRow[] = transactionsData.map((t) => ({
+  ...t,
+  paymentMethod: inferMethodFromText(t.channel),
+  referenceId: t.id,
+  source: "seed",
+  notes: "",
+  isManual: false,
+}));
+
 export function FinanceLedgerView({
   mode,
 }: {
   mode: "transactions" | "payments" | "expenses" | "expense-requests" | "cash-book" | "outstanding";
 }) {
   const auth = useAuthSession();
-  const [ledger, setLedger] = useState(transactionsData);
+  const [ledger, setLedger] = useState<LedgerRow[]>(initialSeedTransactions);
+
+  // Legacy add state for cash-book / expenses / expense-requests
   const [party, setParty] = useState("");
   const [channel, setChannel] = useState("NEFT · HDFC");
   const [amount, setAmount] = useState("");
   const [direction, setDirection] = useState<"in" | "out">("out");
+
+  // Enhanced Transactions Filters & Manual Transaction Builder
+  const [methodTab, setMethodTab] = useState<"all" | "Razorpay" | "Cash" | "other" | "manual">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [directionFilter, setDirectionFilter] = useState<"all" | "in" | "out">("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [mParty, setMParty] = useState("");
+  const [mPaymentMethod, setMPaymentMethod] = useState<LedgerPaymentMethod>("Razorpay");
+  const [mType, setMType] = useState<LedgerTxnType>("Sale");
+  const [mDirection, setMDirection] = useState<"in" | "out">("in");
+  const [mAmount, setMAmount] = useState("");
+  const [mStatus, setMStatus] = useState<LedgerTxnStatus>("Settled");
+  const [mDate, setMDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [mRefId, setMRefId] = useState("");
+  const [mChannel, setMChannel] = useState("");
+  const [mNotes, setMNotes] = useState("");
+  const [mReceiptImages, setMReceiptImages] = useState<string[]>([]);
+  const [mReceiptError, setMReceiptError] = useState<string | null>(null);
+  const [isUploadingCreateReceipt, setIsUploadingCreateReceipt] = useState(false);
+  const [creatingManual, setCreatingManual] = useState(false);
+  const [txnNotice, setTxnNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [selectedRow, setSelectedRow] = useState<LedgerRow | null>(null);
+  const [editReceipts, setEditReceipts] = useState<string[]>([]);
+  const [editNotes, setEditNotes] = useState("");
+  const [editRefId, setEditRefId] = useState("");
+  const [editReceiptError, setEditReceiptError] = useState<string | null>(null);
+  const [isUploadingEditReceipt, setIsUploadingEditReceipt] = useState(false);
+  const [savingReceipts, setSavingReceipts] = useState(false);
 
   useEffect(() => {
     if (!auth) return;
@@ -38,15 +124,22 @@ export function FinanceLedgerView({
         .then((res) => {
           if (res.items?.length) {
             setLedger(
-              res.items.map((e) => ({
-                id: String(e.expenseCode ?? e._id),
-                date: String(e.createdAt ?? "").slice(0, 10),
-                party: String(e.party ?? ""),
-                channel: String(e.channel ?? "NEFT"),
-                type: "Expense",
-                amount: -Math.abs(Number(e.amount ?? 0)),
-                status: String(e.status ?? "Settled"),
-              })),
+              res.items.map((e) => {
+                const ch = String(e.channel ?? "NEFT");
+                return {
+                  id: String(e.expenseCode ?? e._id),
+                  recordId: String(e._id ?? ""),
+                  source: "expense",
+                  date: String(e.createdAt ?? "").slice(0, 10),
+                  party: String(e.party ?? ""),
+                  paymentMethod: inferMethodFromText(ch),
+                  channel: ch,
+                  type: "Expense",
+                  amount: -Math.abs(Number(e.amount ?? 0)),
+                  status: String(e.status ?? "Settled"),
+                  notes: String(e.notes ?? ""),
+                };
+              }),
             );
           }
         })
@@ -59,12 +152,16 @@ export function FinanceLedgerView({
             setLedger(
               res.items.map((c) => ({
                 id: String(c.entryCode ?? c._id),
+                recordId: String(c._id ?? ""),
+                source: "cashbook",
                 date: String(c.createdAt ?? "").slice(0, 10),
                 party: String(c.party ?? ""),
+                paymentMethod: "Cash",
                 channel: "Cash Drawer",
                 type: c.direction === "in" ? "Cash Receipt" : "Cash Outflow",
                 amount: c.direction === "in" ? Number(c.amount ?? 0) : -Math.abs(Number(c.amount ?? 0)),
                 status: "Settled",
+                notes: String(c.description ?? ""),
               })),
             );
           }
@@ -76,11 +173,12 @@ export function FinanceLedgerView({
         .then((res) => {
           const rec = (res.receivables as Record<string, unknown>[] | undefined) ?? [];
           const pay = (res.payables as Record<string, unknown>[] | undefined) ?? [];
-          const combined = [
+          const combined: LedgerRow[] = [
             ...rec.map((r) => ({
               id: String(r.id ?? "REC"),
               date: String(r.date ?? "").slice(0, 10),
               party: String(r.party ?? "Customer"),
+              paymentMethod: "Bank" as const,
               channel: "Customer Receivable",
               type: "Advance",
               amount: Number(r.amount ?? 0),
@@ -90,6 +188,7 @@ export function FinanceLedgerView({
               id: String(p.id ?? "PAY"),
               date: new Date().toISOString().slice(0, 10),
               party: String(p.party ?? "Supplier"),
+              paymentMethod: "Bank" as const,
               channel: "Supplier Payable",
               type: "Purchase",
               amount: -Math.abs(Number(p.amount ?? 0)),
@@ -105,15 +204,42 @@ export function FinanceLedgerView({
         .then((res) => {
           if (res.items?.length) {
             setLedger(
-              res.items.map((t) => ({
-                id: String(t.id ?? ""),
-                date: String(t.date ?? ""),
-                party: String(t.party ?? ""),
-                channel: String(t.channel ?? ""),
-                type: String(t.type ?? "Sale"),
-                amount: Number(t.amount ?? 0),
-                status: String(t.status ?? "Settled"),
-              })),
+              res.items.map((t) => {
+                const ch = String(t.channel ?? "");
+                const methodRaw = String(t.paymentMethod ?? "");
+                const method = (["Razorpay", "Cash", "UPI", "Card", "Bank"].includes(methodRaw)
+                  ? methodRaw
+                  : inferMethodFromText(ch)) as LedgerPaymentMethod;
+                const receiptImagesRaw = Array.isArray(t.receiptImages)
+                  ? t.receiptImages.map((u) => String(u ?? "").trim()).filter(Boolean)
+                  : [];
+                const receiptImage = t.receiptImage
+                  ? String(t.receiptImage).trim()
+                  : receiptImagesRaw[0];
+                const receiptImages =
+                  receiptImagesRaw.length > 0
+                    ? receiptImagesRaw
+                    : receiptImage
+                      ? [receiptImage]
+                      : [];
+                return {
+                  id: String(t.id ?? ""),
+                  recordId: t.recordId ? String(t.recordId) : undefined,
+                  source: t.source ? String(t.source) : undefined,
+                  date: String(t.date ?? ""),
+                  party: String(t.party ?? ""),
+                  paymentMethod: method,
+                  channel: ch,
+                  type: String(t.type ?? "Sale"),
+                  amount: Number(t.amount ?? 0),
+                  status: String(t.status ?? "Settled"),
+                  referenceId: t.referenceId ? String(t.referenceId) : undefined,
+                  notes: t.notes ? String(t.notes) : undefined,
+                  isManual: Boolean(t.isManual),
+                  receiptImage: receiptImage || undefined,
+                  receiptImages,
+                };
+              }),
             );
           }
         })
@@ -122,8 +248,11 @@ export function FinanceLedgerView({
   }, [auth, mode]);
 
   const titles: Record<typeof mode, { title: string; subtitle: string }> = {
-    transactions: { title: "Transactions", subtitle: "Unified inflow and outflow ledger across showrooms & bullion settlement" },
-    payments: { title: "Payments", subtitle: "Customer UPI, POS card, cash, and RTGS payment settlements" },
+    transactions: {
+      title: "Transactions",
+      subtitle: "Unified Razorpay, Cash, UPI, Card & Bank ledger with manual entry creation",
+    },
+    payments: { title: "Payments", subtitle: "Customer UPI, Razorpay, POS card, cash, and RTGS payment settlements" },
     expenses: { title: "Expenses", subtitle: "Hallmarking, vault insurance, showroom rent, and operational outflows" },
     "expense-requests": { title: "Expense Requests", subtitle: "Branch petty-cash & vendor reimbursement approvals" },
     "cash-book": { title: "Cash Book", subtitle: "Daily counter cash receipts, drawer opening & closing balance" },
@@ -148,6 +277,7 @@ export function FinanceLedgerView({
           id,
           date: new Date().toISOString().slice(0, 10),
           party: party.trim(),
+          paymentMethod: "Cash",
           channel: "Cash Drawer",
           type: direction === "in" ? "Cash Receipt" : "Cash Outflow",
           amount: direction === "in" ? num : -num,
@@ -174,6 +304,7 @@ export function FinanceLedgerView({
           id,
           date: new Date().toISOString().slice(0, 10),
           party: party.trim(),
+          paymentMethod: inferMethodFromText(channel),
           channel: channel.trim() || "NEFT",
           type: "Expense",
           amount: -num,
@@ -186,7 +317,213 @@ export function FinanceLedgerView({
     setAmount("");
   };
 
-  const rows =
+  const getRowReceipts = (row: LedgerRow): string[] => {
+    const list = [...(row.receiptImages ?? []), ...(row.receiptImage ? [row.receiptImage] : [])]
+      .map((u) => u.trim())
+      .filter(Boolean);
+    return Array.from(new Set(list));
+  };
+
+  const openRowModal = (row: LedgerRow) => {
+    setEditReceipts(getRowReceipts(row));
+    setEditNotes(row.notes ?? "");
+    setEditRefId(row.referenceId ?? "");
+    setEditReceiptError(null);
+    setSelectedRow(row);
+  };
+
+  const uploadReceiptFiles = async (
+    files: FileList | null,
+    appendUrls: (urls: string[]) => void,
+    setError: (msg: string | null) => void,
+    setBusy: (busy: boolean) => void,
+  ) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    setBusy(true);
+
+    try {
+      const uploaded: string[] = [];
+      for (const file of Array.from(files)) {
+        if (file.size > 8 * 1024 * 1024) {
+          throw new Error(`"${file.name}" exceeds 8 MB limit.`);
+        }
+        if (isAuthenticated()) {
+          const { url } = await uploadsApi.uploadFile(file, "general");
+          if (url) uploaded.push(url);
+        } else {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result ?? ""));
+            reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+            reader.readAsDataURL(file);
+          });
+          if (dataUrl) uploaded.push(dataUrl);
+        }
+      }
+      if (uploaded.length > 0) appendUrls(uploaded);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload bill / receipt image.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateManualTransaction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Math.round(Number(mAmount) || 0);
+    if (!mParty.trim() || num <= 0) {
+      setTxnNotice({ tone: "error", text: "Please enter a valid party name and positive INR amount." });
+      return;
+    }
+
+    setCreatingManual(true);
+    setTxnNotice(null);
+    const resolvedChannel = mChannel.trim() || `${mPaymentMethod} · Manual`;
+    const normalizedReceipts = Array.from(new Set(mReceiptImages.map((u) => u.trim()).filter(Boolean)));
+
+    try {
+      let createdRow: LedgerRow = {
+        id: `TXN-${Date.now().toString().slice(-4)}`,
+        date: mDate || new Date().toISOString().slice(0, 10),
+        party: mParty.trim(),
+        paymentMethod: mPaymentMethod,
+        channel: resolvedChannel,
+        type: mType,
+        amount: mDirection === "in" ? num : -num,
+        status: mStatus,
+        referenceId: mRefId.trim() || undefined,
+        notes: mNotes.trim() || undefined,
+        source: "manual",
+        isManual: true,
+        receiptImage: normalizedReceipts[0] || undefined,
+        receiptImages: normalizedReceipts,
+      };
+
+      if (auth) {
+        const res = await financeApi.createTransaction({
+          date: createdRow.date,
+          party: createdRow.party,
+          paymentMethod: mPaymentMethod,
+          channel: resolvedChannel,
+          type: mType,
+          direction: mDirection,
+          amount: num,
+          status: mStatus,
+          referenceId: mRefId.trim() || undefined,
+          notes: mNotes.trim() || undefined,
+          receiptImage: normalizedReceipts[0] || undefined,
+          receiptImages: normalizedReceipts,
+        });
+        const savedList = Array.isArray(res.receiptImages)
+          ? res.receiptImages.map((u) => String(u ?? "").trim()).filter(Boolean)
+          : normalizedReceipts;
+        const savedPrimary = res.receiptImage ? String(res.receiptImage).trim() : savedList[0];
+        createdRow = {
+          ...createdRow,
+          id: String(res.id ?? createdRow.id),
+          recordId: res.recordId ? String(res.recordId) : undefined,
+          receiptImage: savedPrimary || undefined,
+          receiptImages: savedList,
+        };
+      }
+
+      setLedger((prev) => [createdRow, ...prev]);
+      setTxnNotice({ tone: "success", text: `Recorded manual ${mPaymentMethod} transaction ${createdRow.id}.` });
+      setMParty("");
+      setMAmount("");
+      setMRefId("");
+      setMChannel("");
+      setMNotes("");
+      setMReceiptImages([]);
+      setMReceiptError(null);
+      setShowManualForm(false);
+    } catch (err) {
+      setTxnNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to save manual transaction.",
+      });
+    } finally {
+      setCreatingManual(false);
+    }
+  };
+
+  const handleSaveManualDetails = async () => {
+    if (!selectedRow) return;
+    setSavingReceipts(true);
+    setEditReceiptError(null);
+
+    const normalizedReceipts = Array.from(new Set(editReceipts.map((u) => u.trim()).filter(Boolean)));
+    const nextPrimaryReceipt = normalizedReceipts[0] || "";
+    const nextNotes = editNotes.trim();
+    const nextRef = editRefId.trim();
+
+    try {
+      if (auth && selectedRow.recordId && selectedRow.isManual) {
+        await financeApi.updateTransaction(selectedRow.recordId, {
+          notes: nextNotes,
+          referenceId: nextRef,
+          receiptImage: nextPrimaryReceipt,
+          receiptImages: normalizedReceipts,
+        });
+      }
+
+      const updatedRow: LedgerRow = {
+        ...selectedRow,
+        notes: nextNotes || undefined,
+        referenceId: nextRef || undefined,
+        receiptImage: nextPrimaryReceipt || undefined,
+        receiptImages: normalizedReceipts,
+      };
+      setLedger((prev) => prev.map((r) => (r.id === updatedRow.id ? updatedRow : r)));
+      setSelectedRow(updatedRow);
+      setTxnNotice({
+        tone: "success",
+        text: `Updated bill & receipt details for ${updatedRow.id}.`,
+      });
+    } catch (err) {
+      setEditReceiptError(err instanceof Error ? err.message : "Could not update bill & receipt.");
+    } finally {
+      setSavingReceipts(false);
+    }
+  };
+
+  const handleUpdateManualStatus = async (row: LedgerRow, nextStatus: LedgerTxnStatus) => {
+    if (auth && row.recordId && row.isManual) {
+      try {
+        await financeApi.updateTransactionStatus(row.recordId, { status: nextStatus });
+      } catch (err) {
+        setTxnNotice({
+          tone: "error",
+          text: err instanceof Error ? err.message : "Could not update status.",
+        });
+        return;
+      }
+    }
+    setLedger((prev) => prev.map((r) => (r.id === row.id ? { ...r, status: nextStatus } : r)));
+    if (selectedRow?.id === row.id) {
+      setSelectedRow({ ...selectedRow, status: nextStatus });
+    }
+  };
+
+  const handleDeleteManualRow = async (row: LedgerRow) => {
+    if (auth && row.recordId && row.isManual) {
+      try {
+        await financeApi.deleteTransaction(row.recordId);
+      } catch (err) {
+        setTxnNotice({
+          tone: "error",
+          text: err instanceof Error ? err.message : "Could not delete transaction.",
+        });
+        return;
+      }
+    }
+    setLedger((prev) => prev.filter((r) => r.id !== row.id));
+    if (selectedRow?.id === row.id) setSelectedRow(null);
+    setTxnNotice({ tone: "success", text: `Deleted manual transaction ${row.id}.` });
+  };
+
+  const baseRows =
     mode === "expenses" || mode === "expense-requests"
       ? ledger.filter((t) => t.amount < 0)
       : mode === "payments"
@@ -195,18 +532,445 @@ export function FinanceLedgerView({
           ? ledger.filter((t) => t.status !== "Settled" || t.type === "Purchase")
           : ledger;
 
-  const inflow = ledger.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
-  const outflow = Math.abs(ledger.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0));
+  const isTransactionsMode = mode === "transactions" || mode === "payments";
+
+  const rows = baseRows.filter((t) => {
+    if (!isTransactionsMode) return true;
+    if (methodTab === "Razorpay" && t.paymentMethod !== "Razorpay") return false;
+    if (methodTab === "Cash" && t.paymentMethod !== "Cash") return false;
+    if (methodTab === "other" && (t.paymentMethod === "Razorpay" || t.paymentMethod === "Cash")) return false;
+    if (methodTab === "manual" && !t.isManual) return false;
+    if (typeFilter !== "all" && t.type !== typeFilter) return false;
+    if (directionFilter === "in" && t.amount < 0) return false;
+    if (directionFilter === "out" && t.amount >= 0) return false;
+    if (statusFilter !== "all" && t.status !== statusFilter) return false;
+    if (dateFrom && t.date < dateFrom) return false;
+    if (dateTo && t.date > dateTo) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      const text = `${t.id} ${t.party} ${t.channel} ${t.referenceId ?? ""} ${t.notes ?? ""} ${t.type}`.toLowerCase();
+      if (!text.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const exportCsv = () => {
+    const header = ["Txn ID", "Date", "Party", "Method", "Channel", "Type", "Status", "Amount (INR)", "Reference", "Notes"];
+    const lines = [
+      header.join(","),
+      ...rows.map((r) =>
+        [
+          r.id,
+          r.date,
+          r.party,
+          r.paymentMethod,
+          r.channel,
+          r.type,
+          r.status,
+          String(r.amount),
+          r.referenceId ?? "",
+          r.notes ?? "",
+        ]
+          .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+          .join(","),
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const resetFilters = () => {
+    setMethodTab("all");
+    setSearchQuery("");
+    setTypeFilter("all");
+    setDirectionFilter("all");
+    setStatusFilter("all");
+    setDateFrom("");
+    setDateTo("");
+  };
+
+  const inflow = rows.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+  const outflow = Math.abs(rows.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0));
+  const razorpayRows = baseRows.filter((t) => t.paymentMethod === "Razorpay");
+  const razorpaySum = razorpayRows.reduce((s, t) => s + t.amount, 0);
+  const cashRows = baseRows.filter((t) => t.paymentMethod === "Cash");
+  const cashSum = cashRows.reduce((s, t) => s + t.amount, 0);
   const showAddForm = mode === "expenses" || mode === "expense-requests" || mode === "cash-book";
 
   return (
     <>
-      <PageHeader title={titles[mode].title} subtitle={titles[mode].subtitle} />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Total Inflow" value={formatCompact(inflow)} hint="sales & advances" />
-        <StatCard label="Total Outflow" value={formatCompact(outflow)} hint="bullion & expenses" />
-        <StatCard label="Net Balance" value={formatCompact(inflow - outflow)} hint={`${rows.length} ledger rows`} />
-      </div>
+      <PageHeader
+        title={titles[mode].title}
+        subtitle={titles[mode].subtitle}
+        badge={`${rows.length} entries`}
+        actions={
+          isTransactionsMode ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:border-primary"
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowManualForm((prev) => !prev)}
+                className="rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90"
+              >
+                {showManualForm ? "Close Entry Form" : "+ Manual Transaction"}
+              </button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      {txnNotice && (
+        <div
+          className={`mb-4 flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs font-medium ${
+            txnNotice.tone === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-800"
+          }`}
+        >
+          <span>{txnNotice.text}</span>
+          <button type="button" onClick={() => setTxnNotice(null)} className="underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {isTransactionsMode ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <StatCard label="Filtered Inflow" value={formatCompact(inflow)} hint="receipts & sales" />
+          <StatCard label="Filtered Outflow" value={formatCompact(outflow)} hint="bullion & expenses" />
+          <StatCard label="Net Balance" value={formatCompact(inflow - outflow)} hint={`${rows.length} matching rows`} />
+          <StatCard label="Razorpay Ledger" value={formatCompact(razorpaySum)} hint={`${razorpayRows.length} Razorpay txn(s)`} />
+          <StatCard label="Cash Ledger" value={formatCompact(cashSum)} hint={`${cashRows.length} Cash txn(s)`} />
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StatCard label="Total Inflow" value={formatCompact(inflow)} hint="sales & advances" />
+          <StatCard label="Total Outflow" value={formatCompact(outflow)} hint="bullion & expenses" />
+          <StatCard label="Net Balance" value={formatCompact(inflow - outflow)} hint={`${rows.length} ledger rows`} />
+        </div>
+      )}
+
+      {/* Manual Transaction Creation Panel (Razorpay, Cash, UPI, Card, Bank) */}
+      {isTransactionsMode && showManualForm && (
+        <form
+          onSubmit={handleCreateManualTransaction}
+          className="mt-4 overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-white shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE9DA] bg-[#FCFBF7] px-5 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0A0A0A]">Record Manual Transaction</h2>
+              <p className="text-[11px] text-[#786D5E]">
+                Add Razorpay settlement, counter Cash receipt/outflow, UPI, Card POS, or Bank NEFT/RTGS entry
+              </p>
+            </div>
+            <span className="rounded-full bg-[#F7F4EC] px-2.5 py-0.5 text-[10px] font-semibold text-[#7F5416]">
+              Manual Ledger Entry
+            </span>
+          </div>
+
+          <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Party / Customer / Vendor *
+              <input
+                type="text"
+                required
+                value={mParty}
+                onChange={(e) => setMParty(e.target.value)}
+                placeholder="e.g. Aarav Shah / Kashi Bullion"
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+              />
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Payment Method *
+              <select
+                value={mPaymentMethod}
+                onChange={(e) => setMPaymentMethod(e.target.value as LedgerPaymentMethod)}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-white px-3 text-xs font-medium text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
+              >
+                <option value="Razorpay">Razorpay (Online / Link)</option>
+                <option value="Cash">Cash (Showroom Drawer)</option>
+                <option value="UPI">UPI</option>
+                <option value="Card">Card / POS</option>
+                <option value="Bank">Bank (NEFT / RTGS / IMPS)</option>
+              </select>
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Transaction Type
+              <select
+                value={mType}
+                onChange={(e) => {
+                  const nextType = e.target.value as LedgerTxnType;
+                  setMType(nextType);
+                  if (["Purchase", "Expense", "Cash Outflow", "Refund"].includes(nextType)) {
+                    setMDirection("out");
+                  } else {
+                    setMDirection("in");
+                  }
+                }}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-white px-3 text-xs font-medium text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
+              >
+                <option value="Sale">Sale</option>
+                <option value="Advance">Customer Advance</option>
+                <option value="Cash Receipt">Cash Receipt</option>
+                <option value="Cash Outflow">Cash Outflow</option>
+                <option value="Purchase">Bullion / Stock Purchase</option>
+                <option value="Expense">Expense</option>
+                <option value="Refund">Refund</option>
+              </select>
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Direction
+              <select
+                value={mDirection}
+                onChange={(e) => setMDirection(e.target.value as "in" | "out")}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-white px-3 text-xs font-medium text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
+              >
+                <option value="in">Inflow (+ Credit / Receipt)</option>
+                <option value="out">Outflow (− Debit / Payout)</option>
+              </select>
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Amount (₹ INR) *
+              <input
+                type="number"
+                min={1}
+                step="1"
+                required
+                value={mAmount}
+                onChange={(e) => setMAmount(e.target.value)}
+                placeholder="e.g. 45000"
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs font-semibold text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+              />
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Status
+              <select
+                value={mStatus}
+                onChange={(e) => setMStatus(e.target.value as LedgerTxnStatus)}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-white px-3 text-xs font-medium text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
+              >
+                <option value="Settled">Settled</option>
+                <option value="Pending Balance">Pending Balance</option>
+                <option value="Pending">Pending</option>
+                <option value="Refunded">Refunded</option>
+                <option value="Failed">Failed</option>
+              </select>
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              Date
+              <input
+                type="date"
+                value={mDate}
+                onChange={(e) => setMDate(e.target.value)}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
+              />
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+              {mPaymentMethod === "Razorpay" ? "Razorpay Payment / Order ID" : "Reference / Receipt No."}
+              <input
+                type="text"
+                value={mRefId}
+                onChange={(e) => setMRefId(e.target.value)}
+                placeholder={mPaymentMethod === "Razorpay" ? "e.g. pay_Q8x... / order_..." : "e.g. RCP-2026-104"}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 font-mono text-[11px] text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+              />
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase sm:col-span-2">
+              Channel / Branch Label (Optional)
+              <input
+                type="text"
+                value={mChannel}
+                onChange={(e) => setMChannel(e.target.value)}
+                placeholder={`Defaults to "${mPaymentMethod} · Manual" (e.g. Cash · Hazratganj)`}
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+              />
+            </label>
+
+            <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase sm:col-span-2">
+              Notes / Remarks
+              <input
+                type="text"
+                value={mNotes}
+                onChange={(e) => setMNotes(e.target.value)}
+                placeholder="Order invoice, customer advance note, or settlement remark..."
+                className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+              />
+            </label>
+          </div>
+
+          <div className="border-t border-[#EFE9DA] bg-[#FCFBF7]/60 p-4">
+            <ProductImagesEditor
+              images={mReceiptImages}
+              presets={[]}
+              uploadError={mReceiptError}
+              isUploading={isUploadingCreateReceipt}
+              headingLabel="Bill & Receipt Images"
+              helperText="Upload tax invoice, customer bill, UPI screenshot, or payment receipt (optional)."
+              primaryBadgeLabel="Primary Bill"
+              anglePrefix="Receipt"
+              onUploadFiles={(files) =>
+                uploadReceiptFiles(
+                  files,
+                  (urls) => setMReceiptImages((prev) => Array.from(new Set([...prev, ...urls])).slice(0, 12)),
+                  setMReceiptError,
+                  setIsUploadingCreateReceipt,
+                )
+              }
+              onChangeImages={setMReceiptImages}
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-[#EFE9DA] bg-[#FCFBF7] px-4 py-3">
+            <button
+              type="button"
+              onClick={() => setShowManualForm(false)}
+              className="h-9 rounded-xl border border-[#E5DEC9] bg-white px-4 text-xs font-medium text-[#6A5F51] hover:text-[#0A0A0A]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={creatingManual || isUploadingCreateReceipt}
+              className="h-9 rounded-xl bg-[#0A0A0A] px-5 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {creatingManual ? "Saving..." : "+ Save Manual Transaction"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Multi-Filter Bar for Transactions & Payments */}
+      {isTransactionsMode && (
+        <section className="card mt-4 space-y-3">
+          {/* Payment Channel Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: `All (${baseRows.length})` },
+                  { id: "Razorpay", label: `Razorpay (${razorpayRows.length})` },
+                  { id: "Cash", label: `Cash (${cashRows.length})` },
+                  {
+                    id: "other",
+                    label: `UPI / Card / Bank (${baseRows.filter((t) => t.paymentMethod !== "Razorpay" && t.paymentMethod !== "Cash").length})`,
+                  },
+                  { id: "manual", label: `Manual (${baseRows.filter((t) => t.isManual).length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMethodTab(tab.id)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    methodTab === tab.id
+                      ? "bg-[#0A0A0A] text-[#D4AF37]"
+                      : "border border-[#E5DEC9] bg-[#FCFBF7] text-[#6A5F51] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {(methodTab !== "all" ||
+              searchQuery ||
+              typeFilter !== "all" ||
+              directionFilter !== "all" ||
+              statusFilter !== "all" ||
+              dateFrom ||
+              dateTo) && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-semibold text-[#7F5416] hover:underline"
+              >
+                Reset All Filters
+              </button>
+            )}
+          </div>
+
+          {/* Search & Attribute Filters */}
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search Txn ID, party, Razorpay ID..."
+              className="h-9 rounded-xl border border-line bg-canvas/50 px-3 text-xs outline-none focus:border-primary lg:col-span-2"
+            />
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="h-9 rounded-xl border border-line bg-white px-2.5 text-xs outline-none focus:border-primary"
+            >
+              <option value="all">All Types</option>
+              <option value="Sale">Sale</option>
+              <option value="Advance">Advance</option>
+              <option value="Cash Receipt">Cash Receipt</option>
+              <option value="Cash Outflow">Cash Outflow</option>
+              <option value="Purchase">Purchase</option>
+              <option value="Expense">Expense</option>
+              <option value="Refund">Refund</option>
+            </select>
+            <select
+              value={directionFilter}
+              onChange={(e) => setDirectionFilter(e.target.value as "all" | "in" | "out")}
+              className="h-9 rounded-xl border border-line bg-white px-2.5 text-xs outline-none focus:border-primary"
+            >
+              <option value="all">All Flows</option>
+              <option value="in">Inflow (+)</option>
+              <option value="out">Outflow (−)</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-9 rounded-xl border border-line bg-white px-2.5 text-xs outline-none focus:border-primary"
+            >
+              <option value="all">All Statuses</option>
+              <option value="Settled">Settled</option>
+              <option value="Pending Balance">Pending Balance</option>
+              <option value="Pending">Pending</option>
+              <option value="Refunded">Refunded</option>
+              <option value="Failed">Failed</option>
+            </select>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="date"
+                aria-label="From date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="h-9 w-full rounded-xl border border-line bg-white px-2 text-[11px] outline-none focus:border-primary"
+              />
+              <input
+                type="date"
+                aria-label="To date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="h-9 w-full rounded-xl border border-line bg-white px-2 text-[11px] outline-none focus:border-primary"
+              />
+            </div>
+          </div>
+        </section>
+      )}
 
       {showAddForm && (
         <form onSubmit={addEntry} className="card mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -252,41 +1016,327 @@ export function FinanceLedgerView({
       )}
 
       <section className="card mt-4">
-        <div className="overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Txn ID</th>
-                <th>Date</th>
-                <th>Party</th>
-                <th>Channel</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th className="text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((txn) => (
-                <tr key={txn.id}>
-                  <td className="font-mono text-xs text-primary-dark">{txn.id}</td>
-                  <td className="text-muted">{txn.date}</td>
-                  <td className="font-semibold">{txn.party}</td>
-                  <td className="text-muted">{txn.channel}</td>
-                  <td>
-                    <Badge tone={txn.amount >= 0 ? "green" : "amber"}>{txn.type}</Badge>
-                  </td>
-                  <td>
-                    <Badge tone={txn.status === "Settled" ? "green" : "amber"}>{txn.status}</Badge>
-                  </td>
-                  <td className={`text-right font-semibold ${txn.amount >= 0 ? "text-emerald-700" : "text-rose-600"}`}>
-                    {txn.amount >= 0 ? `+${formatPrice(txn.amount)}` : `-${formatPrice(Math.abs(txn.amount))}`}
-                  </td>
+        {rows.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-line bg-canvas/40 py-10 text-center text-xs text-muted">
+            No transactions match the selected filters.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Txn ID</th>
+                  <th>Date</th>
+                  <th>Party</th>
+                  <th>Method &amp; Channel</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  {isTransactionsMode && <th>Bill / Receipt</th>}
+                  <th className="text-right">Amount</th>
+                  {isTransactionsMode && <th className="text-right">Actions</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((txn) => (
+                  <tr key={`${txn.id}-${txn.date}-${txn.amount}`}>
+                    <td>
+                      <div className="font-mono text-xs text-primary-dark">{txn.id}</div>
+                      {txn.referenceId && txn.referenceId !== txn.id && (
+                        <div className="font-mono text-[10px] text-muted">{txn.referenceId}</div>
+                      )}
+                    </td>
+                    <td className="text-muted">{txn.date}</td>
+                    <td>
+                      <div className="font-semibold text-ink">{txn.party}</div>
+                      {txn.notes && <div className="max-w-48 truncate text-[11px] text-muted">{txn.notes}</div>}
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          tone={
+                            txn.paymentMethod === "Razorpay"
+                              ? "gold"
+                              : txn.paymentMethod === "Cash"
+                                ? "green"
+                                : "slate"
+                          }
+                        >
+                          {txn.paymentMethod}
+                        </Badge>
+                        <span className="text-xs text-muted">{txn.channel}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-1">
+                        <Badge tone={txn.amount >= 0 ? "green" : "amber"}>{txn.type}</Badge>
+                        {txn.isManual && <Badge tone="slate">Manual</Badge>}
+                      </div>
+                    </td>
+                    <td>
+                      {isTransactionsMode && txn.isManual ? (
+                        <select
+                          aria-label={`Status for ${txn.id}`}
+                          value={txn.status}
+                          onChange={(e) => void handleUpdateManualStatus(txn, e.target.value as LedgerTxnStatus)}
+                          className="h-7 rounded-lg border border-[#E5DEC9] bg-white px-2 text-[11px] font-semibold text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
+                        >
+                          <option value="Settled">Settled</option>
+                          <option value="Pending Balance">Pending Balance</option>
+                          <option value="Pending">Pending</option>
+                          <option value="Refunded">Refunded</option>
+                          <option value="Failed">Failed</option>
+                        </select>
+                      ) : (
+                        <Badge tone={txn.status === "Settled" ? "green" : txn.status === "Failed" ? "red" : "amber"}>
+                          {txn.status}
+                        </Badge>
+                      )}
+                    </td>
+                    {isTransactionsMode && (
+                      <td>
+                        {(() => {
+                          const receipts = getRowReceipts(txn);
+                          if (receipts.length > 0) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => openRowModal(txn)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5DEC9] bg-[#FDFBF7] px-2 py-1 text-[11px] font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={resolveMediaUrl(receipts[0])}
+                                  alt={`Bill for ${txn.id}`}
+                                  className="h-5 w-5 rounded border border-[#E5DEC9] object-cover"
+                                />
+                                <span>{receipts.length === 1 ? "1 Bill" : `${receipts.length} Bills`}</span>
+                              </button>
+                            );
+                          }
+                          return txn.isManual ? (
+                            <button
+                              type="button"
+                              onClick={() => openRowModal(txn)}
+                              className="rounded-lg border border-dashed border-[#D4AF37]/60 bg-[#FAF7F0] px-2.5 py-1 text-[11px] font-semibold text-[#7F5416] hover:bg-[#D4AF37]/15"
+                            >
+                              + Bill
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-muted">—</span>
+                          );
+                        })()}
+                      </td>
+                    )}
+                    <td className={`text-right font-semibold ${txn.amount >= 0 ? "text-emerald-700" : "text-rose-600"}`}>
+                      {txn.amount >= 0 ? `+${formatPrice(txn.amount)}` : `-${formatPrice(Math.abs(txn.amount))}`}
+                    </td>
+                    {isTransactionsMode && (
+                      <td className="text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openRowModal(txn)}
+                            className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
+                          >
+                            Details
+                          </button>
+                          {txn.isManual && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteManualRow(txn)}
+                              title="Delete manual entry"
+                              className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
+
+      {/* Transaction Detail Modal */}
+      {selectedRow && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Transaction ${selectedRow.id}`}
+          onClick={() => setSelectedRow(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#D4AF37]/40 bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-[#EFE9DA] pb-3">
+              <div>
+                <p className="font-mono text-xs font-semibold text-[#7F5416]">{selectedRow.id}</p>
+                <h3 className="mt-0.5 text-base font-bold text-[#0A0A0A]">{selectedRow.party}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRow(null)}
+                className="rounded-lg border border-[#E5DEC9] px-2.5 py-1 text-xs font-semibold text-[#6A5F51] hover:text-[#0A0A0A]"
+              >
+                ✕
+              </button>
+            </div>
+
+            <dl className="mt-3 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-muted">Amount</dt>
+                <dd className={`font-bold ${selectedRow.amount >= 0 ? "text-emerald-700" : "text-rose-600"}`}>
+                  {selectedRow.amount >= 0
+                    ? `+${formatPrice(selectedRow.amount)}`
+                    : `-${formatPrice(Math.abs(selectedRow.amount))}`}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Payment Method</dt>
+                <dd className="font-semibold text-ink">{selectedRow.paymentMethod}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Channel</dt>
+                <dd className="text-ink">{selectedRow.channel}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Type / Source</dt>
+                <dd className="text-ink">
+                  {selectedRow.type} {selectedRow.isManual ? "(Manual Entry)" : selectedRow.source ? `(${selectedRow.source})` : ""}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Date</dt>
+                <dd className="text-ink">{selectedRow.date}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Status</dt>
+                <dd className="font-semibold text-ink">{selectedRow.status}</dd>
+              </div>
+              {!selectedRow.isManual && selectedRow.referenceId && (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Reference / Gateway ID</dt>
+                  <dd className="font-mono text-[11px] text-[#7F5416]">{selectedRow.referenceId}</dd>
+                </div>
+              )}
+              {!selectedRow.isManual && selectedRow.notes && (
+                <div className="border-t border-[#EFE9DA] pt-2">
+                  <dt className="text-muted">Notes</dt>
+                  <dd className="mt-1 text-ink">{selectedRow.notes}</dd>
+                </div>
+              )}
+            </dl>
+
+            {selectedRow.isManual ? (
+              <div className="mt-4 space-y-3 border-t border-[#EFE9DA] pt-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+                    Reference / Bill No.
+                    <input
+                      type="text"
+                      value={editRefId}
+                      onChange={(e) => setEditRefId(e.target.value)}
+                      placeholder="INV-2026-104 / UTR"
+                      className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 font-mono text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+                    />
+                  </label>
+                  <label className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+                    Notes / Remarks
+                    <input
+                      type="text"
+                      value={editNotes}
+                      onChange={(e) => setEditNotes(e.target.value)}
+                      placeholder="Invoice or settlement remarks..."
+                      className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
+                    />
+                  </label>
+                </div>
+
+                <ProductImagesEditor
+                  images={editReceipts}
+                  presets={[]}
+                  uploadError={editReceiptError}
+                  isUploading={isUploadingEditReceipt}
+                  headingLabel="Bill & Receipt Images"
+                  helperText="Attach, reorder, replace, or remove bills & payment receipts for this manual entry."
+                  primaryBadgeLabel="Primary Bill"
+                  anglePrefix="Receipt"
+                  onUploadFiles={(files) =>
+                    uploadReceiptFiles(
+                      files,
+                      (urls) => setEditReceipts((prev) => Array.from(new Set([...prev, ...urls])).slice(0, 12)),
+                      setEditReceiptError,
+                      setIsUploadingEditReceipt,
+                    )
+                  }
+                  onChangeImages={setEditReceipts}
+                />
+              </div>
+            ) : (
+              getRowReceipts(selectedRow).length > 0 && (
+                <div className="mt-4 border-t border-[#EFE9DA] pt-3">
+                  <p className="text-[11px] font-semibold tracking-wide text-[#6A5F51] uppercase">
+                    Bill &amp; Receipt Images ({getRowReceipts(selectedRow).length})
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {getRowReceipts(selectedRow).map((url, idx) => (
+                      <a
+                        key={`${url}-${idx}`}
+                        href={resolveMediaUrl(url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group relative aspect-square overflow-hidden rounded-xl border border-[#E5DEC9] bg-[#FDFBF7]"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={resolveMediaUrl(url)}
+                          alt={`Bill ${idx + 1}`}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#EFE9DA] pt-3">
+              {selectedRow.isManual && (
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteManualRow(selectedRow)}
+                  className="mr-auto rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  Delete Entry
+                </button>
+              )}
+              {selectedRow.isManual && (
+                <button
+                  type="button"
+                  disabled={savingReceipts || isUploadingEditReceipt}
+                  onClick={() => void handleSaveManualDetails()}
+                  className="rounded-xl border border-[#D4AF37]/60 bg-[#FAF7F0] px-4 py-1.5 text-xs font-semibold text-[#7F5416] hover:bg-[#D4AF37]/20 disabled:opacity-50"
+                >
+                  {savingReceipts ? "Saving..." : "Save Bill & Receipt"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedRow(null)}
+                className="rounded-xl bg-[#0A0A0A] px-4 py-1.5 text-xs font-semibold text-[#D4AF37]"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -832,7 +1882,7 @@ export function GoldRateSettingsView() {
                 Other Metal &amp; Stone Rates ({otherMetals.length})
               </h3>
               <p className="mt-0.5 text-xs text-muted">
-                Add Diamond, Silver, Color Stone, Platinum, or custom material rates to publish alongside Gold
+                Add Diamond, Silver, Color Stone, or custom material rates to publish alongside Gold
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -898,7 +1948,6 @@ export function GoldRateSettingsView() {
                       <option value="diamond">Diamond</option>
                       <option value="silver">Silver</option>
                       <option value="stone">Stone</option>
-                      <option value="platinum">Platinum</option>
                       <option value="custom">Other / Custom</option>
                     </select>
                   </label>
@@ -1189,114 +2238,281 @@ export function BranchManagementView() {
   );
 }
 
+const SETTINGS_META: Record<
+  "store" | "invoice" | "tax" | "notification" | "backup",
+  {
+    title: string;
+    subtitle: string;
+    fields: { key: string; label: string; defaultValue: string }[];
+  }
+> = {
+  store: {
+    title: "Store Settings",
+    subtitle: "Brand identity, Lucknow flagship contact details, Razorpay API keys, and storefront preferences",
+    fields: [
+      { key: "brandName", label: "Brand Name", defaultValue: site.name },
+      { key: "email", label: "Support Email", defaultValue: site.email },
+      { key: "phone", label: "Contact Phone", defaultValue: site.phone },
+      { key: "city", label: "Flagship City", defaultValue: "Lucknow" },
+      { key: "razorpayKeyId", label: "Razorpay API Key ID (rzp_test_... / rzp_live_...)", defaultValue: "" },
+      { key: "razorpayKeySecret", label: "Razorpay Secret Key (leave blank to keep existing)", defaultValue: "" },
+    ],
+  },
+  invoice: {
+    title: "Invoice Settings",
+    subtitle: "GST tax invoice numbering, HUID printing, and return policy footer",
+    fields: [
+      { key: "invoicePrefix", label: "Invoice Prefix", defaultValue: "DJ-LKO-" },
+      { key: "gstin", label: "GSTIN", defaultValue: "09AAACD4120F1Z5" },
+      { key: "bisRegistration", label: "BIS Registration", defaultValue: "HM/C-81904421" },
+      { key: "invoiceFooter", label: "Invoice Footer", defaultValue: "15-day return & lifetime exchange on BIS hallmarked jewellery." },
+    ],
+  },
+  tax: {
+    title: "Tax Settings",
+    subtitle: "Standard Indian GST slabs applied across bullion, ornaments, and making charges",
+    fields: [
+      { key: "defaultGoldGstPercent", label: "Gold & Silver Jewellery GST (%)", defaultValue: "3" },
+      { key: "makingGstPercent", label: "Making / Job Work GST (%)", defaultValue: "5" },
+      { key: "defaultHsn", label: "Default HSN Code", defaultValue: "7113" },
+      { key: "stateCode", label: "State Code (Uttar Pradesh)", defaultValue: "09" },
+    ],
+  },
+  notification: {
+    title: "Notification Settings",
+    subtitle: "WhatsApp, SMS, and email triggers for orders, low stock, and daily rate updates",
+    fields: [
+      { key: "lowStockThreshold", label: "Low Stock Threshold", defaultValue: "3" },
+      { key: "rateBroadcast", label: "Rate Update Broadcast", defaultValue: "Enabled (WhatsApp + Dashboard)" },
+      { key: "invoiceEmail", label: "Order Invoice Email", defaultValue: "Automatic PDF attachment" },
+      { key: "closingDigest", label: "Daily Closing Digest", defaultValue: "08:30 PM IST to Admin" },
+    ],
+  },
+  backup: {
+    title: "Backup & Security",
+    subtitle: "JWT rotation, single-use refresh tokens, and encrypted MongoDB replica snapshots",
+    fields: [
+      { key: "accessTokenTtl", label: "Access Token TTL", defaultValue: "15 minutes" },
+      { key: "refreshPolicy", label: "Refresh Token Policy", defaultValue: "Single-use HTTP-only cookie with reuse revocation" },
+      { key: "dbSnapshot", label: "Automated DB Snapshot", defaultValue: "Daily at 02:00 AM IST (30-day retention)" },
+      { key: "auditRetention", label: "Audit Log Retention", defaultValue: "Immutable (7 years for GST compliance)" },
+    ],
+  },
+};
+
 export function SettingsFormView({
   kind,
 }: {
   kind: "store" | "invoice" | "tax" | "notification" | "backup";
 }) {
   const auth = useAuthSession();
-  const [saved, setSaved] = useState(false);
+  const meta = SETTINGS_META[kind];
 
-  const meta = {
-    store: {
-      title: "Store Settings",
-      subtitle: "Brand identity, Lucknow flagship contact details, and storefront preferences",
-      fields: [
-        { key: "storeName", label: "Brand Name", defaultValue: site.name },
-        { key: "supportEmail", label: "Support Email", defaultValue: site.email },
-        { key: "city", label: "Flagship City", defaultValue: "Lucknow, Uttar Pradesh" },
-        { key: "currency", label: "Currency & Locale", defaultValue: "INR (₹) · en-IN" },
-      ],
-    },
-    invoice: {
-      title: "Invoice Settings",
-      subtitle: "GST tax invoice numbering, HUID printing, and return policy footer",
-      fields: [
-        { key: "invoicePrefix", label: "Invoice Prefix", defaultValue: "DJ-LKO-26-" },
-        { key: "gstin", label: "GSTIN", defaultValue: "09AAACD4120F1Z5" },
-        { key: "bisRegistration", label: "BIS Registration", defaultValue: "HM/C-81904421" },
-        { key: "invoiceFooter", label: "Invoice Footer", defaultValue: "15-day return & lifetime exchange on BIS hallmarked jewellery." },
-      ],
-    },
-    tax: {
-      title: "Tax Settings",
-      subtitle: "Standard Indian GST slabs applied across bullion, ornaments, and making charges",
-      fields: [
-        { key: "goldGstRate", label: "Gold & Silver Jewellery GST (%)", defaultValue: "3" },
-        { key: "makingGstRate", label: "Making / Job Work GST (%)", defaultValue: "5" },
-        { key: "defaultHsn", label: "Default HSN Code", defaultValue: "7113" },
-        { key: "stateCode", label: "State Code (Uttar Pradesh)", defaultValue: "09 (CGST 1.5% + SGST 1.5%)" },
-      ],
-    },
-    notification: {
-      title: "Notification Settings",
-      subtitle: "WhatsApp, SMS, and email triggers for orders, low stock, and daily rate updates",
-      fields: [
-        { key: "lowStockThreshold", label: "Low Stock Threshold", defaultValue: "3" },
-        { key: "rateBroadcast", label: "Rate Update Broadcast", defaultValue: "Enabled (WhatsApp + Dashboard)" },
-        { key: "invoiceEmail", label: "Order Invoice Email", defaultValue: "Automatic PDF attachment" },
-        { key: "closingDigest", label: "Daily Closing Digest", defaultValue: "08:30 PM IST to Admin" },
-      ],
-    },
-    backup: {
-      title: "Backup & Security",
-      subtitle: "JWT rotation, single-use refresh tokens, and encrypted MongoDB replica snapshots",
-      fields: [
-        { key: "accessTokenTtl", label: "Access Token TTL", defaultValue: "15 minutes" },
-        { key: "refreshPolicy", label: "Refresh Token Policy", defaultValue: "Single-use HTTP-only cookie with reuse revocation" },
-        { key: "dbSnapshot", label: "Automated DB Snapshot", defaultValue: "Daily at 02:00 AM IST (30-day retention)" },
-        { key: "auditRetention", label: "Audit Log Retention", defaultValue: "Immutable (7 years for GST compliance)" },
-      ],
-    },
-  }[kind];
-
-  const [values, setValues] = useState<Record<string, string>>(
-    Object.fromEntries(meta.fields.map((f) => [f.key, f.defaultValue])),
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(SETTINGS_META[kind].fields.map((f) => [f.key, f.defaultValue])),
   );
+  const [razorpayConfigured, setRazorpayConfigured] = useState(false);
+  const [razorpaySecretSet, setRazorpaySecretSet] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testingRazorpay, setTestingRazorpay] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const fields = SETTINGS_META[kind].fields;
     settingsApi
       .get()
       .then((res) => {
+        if (!active) return;
         setValues((prev) => {
           const next = { ...prev };
-          for (const f of meta.fields) {
-            if (res[f.key] !== undefined) next[f.key] = String(res[f.key]);
+          for (const f of fields) {
+            if (f.key === "razorpayKeySecret") continue;
+            if (res[f.key] !== undefined && res[f.key] !== null) {
+              next[f.key] = String(res[f.key]);
+            }
           }
           return next;
         });
+        setRazorpayConfigured(Boolean(res.razorpayConfigured));
+        setRazorpaySecretSet(Boolean(res.razorpayKeySecretSet || res.razorpayConfigured));
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [kind]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (auth) {
-      try {
-        await settingsApi.update({
-          ...(values.storeName ? { storeName: values.storeName } : {}),
-          ...(values.supportEmail ? { supportEmail: values.supportEmail } : {}),
-          ...(values.invoicePrefix ? { invoicePrefix: values.invoicePrefix } : {}),
-          ...(values.gstin ? { gstin: values.gstin } : {}),
-          ...(values.goldGstRate ? { defaultGstRate: Number(values.goldGstRate) || 3 } : {}),
-          ...(values.lowStockThreshold ? { lowStockThreshold: Number(values.lowStockThreshold) || 3 } : {}),
-        });
-      } catch {}
+    setNotice(null);
+
+    if (!auth) {
+      setNotice({ tone: "error", text: "Please sign in as Admin to save settings to the database." });
+      return;
     }
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        ...(kind === "store"
+          ? {
+              ...(values.brandName?.trim() ? { brandName: values.brandName.trim() } : {}),
+              ...(values.email?.trim() ? { email: values.email.trim() } : {}),
+              ...(values.phone?.trim() ? { phone: values.phone.trim() } : {}),
+              ...(values.city?.trim() ? { city: values.city.trim() } : {}),
+              razorpayKeyId: (values.razorpayKeyId ?? "").trim(),
+              ...(values.razorpayKeySecret?.trim()
+                ? { razorpayKeySecret: values.razorpayKeySecret.trim() }
+                : {}),
+            }
+          : {}),
+        ...(kind === "invoice"
+          ? {
+              ...(values.invoicePrefix?.trim() ? { invoicePrefix: values.invoicePrefix.trim() } : {}),
+              ...(values.gstin?.trim() ? { gstin: values.gstin.trim() } : {}),
+              ...(values.bisRegistration?.trim()
+                ? { bisRegistration: values.bisRegistration.trim() }
+                : {}),
+            }
+          : {}),
+        ...(kind === "tax"
+          ? {
+              defaultGoldGstPercent: Math.max(0, Math.min(28, Number(values.defaultGoldGstPercent) || 3)),
+              makingGstPercent: Math.max(0, Math.min(28, Number(values.makingGstPercent) || 5)),
+              ...(values.stateCode?.trim() ? { stateCode: values.stateCode.trim().slice(0, 10) } : {}),
+            }
+          : {}),
+        ...(kind === "notification" && values.lowStockThreshold !== undefined
+          ? { lowStockThreshold: Math.max(0, Math.round(Number(values.lowStockThreshold) || 3)) }
+          : {}),
+      };
+
+      const res = await settingsApi.update(payload);
+      setRazorpayConfigured(Boolean(res.razorpayConfigured));
+      setRazorpaySecretSet(Boolean(res.razorpayKeySecretSet || res.razorpayConfigured));
+      if (kind === "store") {
+        setValues((prev) => ({
+          ...prev,
+          razorpayKeyId: String(res.razorpayKeyId ?? prev.razorpayKeyId ?? ""),
+          razorpayKeySecret: "",
+        }));
+      }
+      setNotice({
+        tone: "success",
+        text:
+          kind === "store" && res.razorpayConfigured
+            ? "Store Settings saved ✓ Razorpay checkout is now active on the website."
+            : "Settings saved to database ✓",
+      });
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to save settings.",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const handleTestRazorpay = async () => {
+    if (!auth) {
+      setNotice({ tone: "error", text: "Please sign in as Admin to verify Razorpay credentials." });
+      return;
+    }
+    setTestingRazorpay(true);
+    setNotice(null);
+    try {
+      const res = await paymentsApi.testRazorpay({
+        keyId: values.razorpayKeyId?.trim() || undefined,
+        keySecret: values.razorpayKeySecret?.trim() || undefined,
+      });
+      setNotice({
+        tone: "success",
+        text: `Razorpay connected successfully (${res.mode === "live" ? "Live Mode" : "Test Mode"} · ${res.keyId}) ✓`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Razorpay verification failed.",
+      });
+    } finally {
+      setTestingRazorpay(false);
+    }
+  };
+
+  const keyIdDraft = (values.razorpayKeyId ?? "").trim();
+  const keyModeLabel = keyIdDraft.startsWith("rzp_live_")
+    ? "Live Mode"
+    : keyIdDraft.startsWith("rzp_test_")
+      ? "Test Mode"
+      : null;
 
   return (
     <>
       <PageHeader title={meta.title} subtitle={meta.subtitle} />
+
+      {kind === "store" && (
+        <div className="card mb-4 max-w-3xl border border-[#D4AF37]/40 bg-[#FCFBF7]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-[#0A0A0A]">Razorpay Payment Gateway</h2>
+                <Badge tone={razorpayConfigured ? "green" : "amber"}>
+                  {razorpayConfigured
+                    ? `Active${keyModeLabel ? ` · ${keyModeLabel}` : ""}`
+                    : "Not Configured"}
+                </Badge>
+                {razorpaySecretSet && (
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                    Secret Key Saved
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Enter your Razorpay Key ID and Secret Key below and click Save Changes to enable online UPI, Card &amp; NetBanking checkout on the storefront.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={testingRazorpay}
+              onClick={() => void handleTestRazorpay()}
+              className="rounded-xl border border-[#D4AF37]/60 bg-white px-3.5 py-2 text-xs font-semibold text-[#7F5416] hover:bg-[#FAF7F0] disabled:opacity-50"
+            >
+              {testingRazorpay ? "Testing..." : "Test Razorpay Connection"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <div
+          role="status"
+          className={`mb-4 max-w-3xl rounded-xl border px-4 py-2.5 text-xs font-medium ${
+            notice.tone === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-800"
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+
       <form onSubmit={handleSave} className="card max-w-3xl">
         <div className="grid gap-4 sm:grid-cols-2">
           {meta.fields.map((field) => (
             <label key={field.key} className="text-xs font-medium text-muted uppercase">
               {field.label}
               <input
-                type="text"
+                type={field.key === "razorpayKeySecret" ? "password" : "text"}
+                autoComplete={field.key === "razorpayKeySecret" ? "new-password" : undefined}
+                placeholder={
+                  field.key === "razorpayKeySecret"
+                    ? razorpaySecretSet
+                      ? "•••••••••••• (saved — leave blank to keep)"
+                      : "Enter Razorpay Secret Key"
+                    : undefined
+                }
                 value={values[field.key] ?? field.defaultValue}
                 onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
                 className="mt-1.5 h-10 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm font-medium text-ink outline-none focus:border-primary"
@@ -1305,9 +2521,12 @@ export function SettingsFormView({
           ))}
         </div>
         <div className="mt-5 flex items-center justify-end gap-3">
-          {saved && <span className="text-xs font-medium text-emerald-700">Settings saved ✓</span>}
-          <button type="submit" className="rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-white hover:bg-primary-dark">
-            Save Changes
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-xl bg-[#0A0A0A] px-5 py-2.5 text-xs font-semibold text-[#D4AF37] transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Save Changes"}
           </button>
         </div>
       </form>

@@ -43,8 +43,6 @@ function SpecGroup({
 }
 
 export function AdvancedSpecsSection({
-  brand,
-  collection,
   designer,
   goldColour,
   finish,
@@ -66,7 +64,6 @@ export function AdvancedSpecsSection({
   gemStoneShape,
   gemStoneWeight,
   gemStoneQuantity,
-  gemStoneRate,
   gemStoneTotalPrice,
   bisHallmarked,
   huid,
@@ -76,14 +73,11 @@ export function AdvancedSpecsSection({
   advancedAttributes,
   details,
   tagsText,
-  collectionOptions,
   onFieldChange,
   onCertificateUpload,
   onUpdateAttributes,
   onUpdateDetails,
 }: {
-  brand: string;
-  collection: string;
   designer: string;
   goldColour: string;
   finish: string;
@@ -105,7 +99,6 @@ export function AdvancedSpecsSection({
   gemStoneShape: string;
   gemStoneWeight: string;
   gemStoneQuantity: string;
-  gemStoneRate: string;
   gemStoneTotalPrice: string;
   bisHallmarked: boolean;
   huid: string;
@@ -115,7 +108,6 @@ export function AdvancedSpecsSection({
   advancedAttributes: ProductAdvancedAttribute[];
   details: string[];
   tagsText: string;
-  collectionOptions: string[];
   onFieldChange: (field: string, value: string | boolean) => void;
   onCertificateUpload: (file: File) => void;
   onUpdateAttributes: (next: ProductAdvancedAttribute[]) => void;
@@ -132,32 +124,8 @@ export function AdvancedSpecsSection({
 
   return (
     <div className="space-y-3">
-      <SpecGroup title="Brand & Design Provenance" defaultOpen={true}>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className={builderLabelCls}>
-            Brand
-            <input
-              type="text"
-              value={brand}
-              onChange={(e) => onFieldChange("brand", e.target.value)}
-              placeholder="Dhammawat Jewellers"
-              className={builderInputCls}
-            />
-          </label>
-          <label className={builderLabelCls}>
-            Collection
-            <select
-              value={collection}
-              onChange={(e) => onFieldChange("collection", e.target.value)}
-              className={builderInputCls}
-            >
-              {collectionOptions.map((col) => (
-                <option key={col} value={col}>
-                  {col}
-                </option>
-              ))}
-            </select>
-          </label>
+      <SpecGroup title="Gold, Craftsmanship & Finish" badge={purityMark || metalLabel}>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className={builderLabelCls}>
             Designer / Karigar
             <input
@@ -168,11 +136,6 @@ export function AdvancedSpecsSection({
               className={builderInputCls}
             />
           </label>
-        </div>
-      </SpecGroup>
-
-      <SpecGroup title="Gold & Metal Specifications" badge={purityMark || metalLabel}>
-        <div className="grid gap-4 sm:grid-cols-4">
           <label className={builderLabelCls}>
             Gold Colour
             <select
@@ -180,6 +143,10 @@ export function AdvancedSpecsSection({
               onChange={(e) => onFieldChange("goldColour", e.target.value)}
               className={builderInputCls}
             >
+              {!["Yellow Gold", "Rose Gold", "White Gold", "Two-Tone", "Three-Tone", "Antique / Matte"].includes(
+                goldColour,
+              ) &&
+                goldColour && <option value={goldColour}>{goldColour}</option>}
               <option value="Yellow Gold">Yellow Gold</option>
               <option value="Rose Gold">Rose Gold</option>
               <option value="White Gold">White Gold</option>
@@ -220,45 +187,28 @@ export function AdvancedSpecsSection({
       </SpecGroup>
 
       <SpecGroup
-        title="Diamond Specifications"
+        title="Diamond Gemological Attributes"
         badge={hasDiamond || diamondWeightCarat ? `${diamondWeightCarat || "Active"} ct` : "Optional"}
-        defaultOpen={hasDiamond || Boolean(diamondWeightCarat)}
       >
-        <div className="grid gap-4 sm:grid-cols-4">
-          <label className={builderLabelCls}>
-            Diamond Weight (ct)
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={diamondWeightCarat}
-              onChange={(e) => onFieldChange("diamondWeightCarat", e.target.value)}
-              placeholder="0.45"
-              className={builderInputCls}
-            />
-          </label>
-          <label className={builderLabelCls}>
-            Diamond Quality
-            <input
-              type="text"
-              value={diamondQuality}
-              onChange={(e) => onFieldChange("diamondQuality", e.target.value)}
-              placeholder="VVS-EF / VS-GH"
-              className={builderInputCls}
-            />
-          </label>
-          <label className={builderLabelCls}>
-            Diamond Type
-            <select
-              value={diamondType || "Natural"}
-              onChange={(e) => onFieldChange("diamondType", e.target.value)}
-              className={builderInputCls}
-            >
-              <option value="Natural">Natural</option>
-              <option value="Lab-Grown (CVD)">Lab-Grown (CVD)</option>
-              <option value="Polki / Uncut">Polki / Uncut</option>
-            </select>
-          </label>
+        {hasDiamond && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900">
+            <span className="font-semibold">Synced from Section 02:</span>
+            <span className="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-sky-200">
+              Weight: {diamondWeightCarat || "0"} ct
+            </span>
+            {diamondQuality && (
+              <span className="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-sky-200">
+                Quality: {diamondQuality}
+              </span>
+            )}
+            {diamondType && (
+              <span className="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-sky-200">
+                Type: {diamondType}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className={builderLabelCls}>
             Shape
             <input
@@ -314,21 +264,28 @@ export function AdvancedSpecsSection({
       </SpecGroup>
 
       <SpecGroup
-        title="Gemstone & Color Stone Specifications"
+        title="Gemstone & Color Stone Attributes"
         badge={hasGemstone || gemStoneName ? gemStoneName || "Active" : "Optional"}
-        defaultOpen={hasGemstone || Boolean(gemStoneName)}
       >
-        <div className="grid gap-4 sm:grid-cols-4">
-          <label className={builderLabelCls}>
-            Stone Name
-            <input
-              type="text"
-              value={gemStoneName}
-              onChange={(e) => onFieldChange("gemStoneName", e.target.value)}
-              placeholder="Emerald / Ruby / Sapphire"
-              className={builderInputCls}
-            />
-          </label>
+        {hasGemstone && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            <span className="font-semibold">Synced from Section 02:</span>
+            <span className="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-emerald-200">
+              Stone: {gemStoneName || "Color Stone"}
+            </span>
+            {gemStoneWeight && (
+              <span className="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-emerald-200">
+                Weight: {gemStoneWeight} ct
+              </span>
+            )}
+            {gemStoneTotalPrice && (
+              <span className="rounded-md bg-white px-2 py-0.5 font-medium ring-1 ring-emerald-200">
+                Value: ₹{Number(gemStoneTotalPrice).toLocaleString("en-IN")}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className={builderLabelCls}>
             Stone Type
             <input
@@ -360,18 +317,6 @@ export function AdvancedSpecsSection({
             />
           </label>
           <label className={builderLabelCls}>
-            Stone Weight (ct)
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={gemStoneWeight}
-              onChange={(e) => onFieldChange("gemStoneWeight", e.target.value)}
-              placeholder="0.25"
-              className={builderInputCls}
-            />
-          </label>
-          <label className={builderLabelCls}>
             Quantity (pcs)
             <input
               type="number"
@@ -382,43 +327,25 @@ export function AdvancedSpecsSection({
               className={builderInputCls}
             />
           </label>
-          <label className={builderLabelCls}>
-            Rate (₹/ct)
-            <input
-              type="number"
-              min="0"
-              value={gemStoneRate}
-              onChange={(e) => onFieldChange("gemStoneRate", e.target.value)}
-              placeholder="18000"
-              className={builderInputCls}
-            />
-          </label>
-          <label className={builderLabelCls}>
-            Total Price (₹)
-            <input
-              type="number"
-              min="0"
-              value={gemStoneTotalPrice}
-              onChange={(e) => onFieldChange("gemStoneTotalPrice", e.target.value)}
-              placeholder="4500"
-              className={builderInputCls}
-            />
-          </label>
         </div>
       </SpecGroup>
 
       <SpecGroup title="Hallmark & Laboratory Certification" badge={certificationAgency || "BIS"}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex items-center gap-2 pt-2">
-            <input
-              id="spec-bis"
-              type="checkbox"
-              checked={bisHallmarked}
-              onChange={(e) => onFieldChange("bisHallmarked", e.target.checked)}
-              className="h-4 w-4 accent-[#0A0A0A]"
-            />
-            <label htmlFor="spec-bis" className="text-xs font-semibold text-[#0A0A0A]">
-              BIS Hallmark Certified
+          <div className={builderLabelCls}>
+            BIS Hallmark
+            <label
+              htmlFor="spec-bis"
+              className="mt-1 flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-2.5 text-[11px] font-semibold text-[#0A0A0A] normal-case"
+            >
+              <input
+                id="spec-bis"
+                type="checkbox"
+                checked={bisHallmarked}
+                onChange={(e) => onFieldChange("bisHallmarked", e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#0A0A0A]"
+              />
+              <span>BIS Certified</span>
             </label>
           </div>
 
@@ -429,6 +356,8 @@ export function AdvancedSpecsSection({
               onChange={(e) => onFieldChange("certificationAgency", e.target.value)}
               className={builderInputCls}
             >
+              {!["BIS Hallmark", "IGI", "GIA", "SGL", "BIS + IGI", "BIS + GIA"].includes(certificationAgency) &&
+                certificationAgency && <option value={certificationAgency}>{certificationAgency}</option>}
               <option value="BIS Hallmark">BIS Hallmark</option>
               <option value="IGI">IGI</option>
               <option value="GIA">GIA</option>
@@ -445,13 +374,13 @@ export function AdvancedSpecsSection({
               value={certificateNo}
               onChange={(e) => onFieldChange("certificateNo", e.target.value)}
               placeholder={huid ? `HUID ${huid} / IGI ID` : "IGI-883920"}
-              className={`${builderInputCls} font-mono text-xs`}
+              className={`${builderInputCls} font-mono text-[11px]`}
             />
           </label>
 
           <div className={builderLabelCls}>
             Certificate Upload
-            <label className="mt-1.5 flex h-10 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#D4AF37]/60 bg-[#F7F4EC] px-3 text-xs font-semibold text-[#7F5416] hover:bg-[#F5EBD9]">
+            <label className="mt-1 flex h-9 cursor-pointer items-center justify-center rounded-xl border border-dashed border-[#D4AF37]/60 bg-[#F7F4EC] px-2.5 text-[11px] font-semibold text-[#7F5416] hover:bg-[#F5EBD9]">
               <span>{certificateUrl ? "Replace Certificate" : "+ Upload Certificate"}</span>
               <input
                 type="file"
@@ -567,7 +496,7 @@ export function AdvancedSpecsSection({
               <button
                 type="button"
                 onClick={addSpec}
-                className="h-9 rounded-xl bg-[#0A0A0A] px-3.5 text-xs font-semibold text-[#D4AF37] hover:opacity-90"
+                className="h-9 rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3.5 text-xs font-semibold text-[#7F5416] hover:bg-[#EFE7D4]"
               >
                 + Add Bullet
               </button>

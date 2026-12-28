@@ -205,7 +205,7 @@ export function ProductImagesEditor({
         <button
           type="button"
           onClick={addImageUrls}
-          className="h-9 rounded-xl border border-[#0A0A0A] bg-[#0A0A0A] px-4 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#1E1E1E]"
+          className="h-9 rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-4 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
         >
           + Add URL
         </button>
@@ -317,33 +317,35 @@ export function ProductImagesEditor({
       )}
 
       {/* Store Media Library Quick Presets */}
-      <div className="mt-4">
-        <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-[#786D5E] uppercase">
-          Store Library Quick Presets
-        </p>
-        <div className="flex flex-wrap gap-1.5">
-          {presets.map((preset) => {
-            const selected = images.includes(preset.src);
-            return (
-              <button
-                key={preset.src}
-                type="button"
-                onClick={() => togglePresetImage(preset.src)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] transition-colors ${
-                  selected
-                    ? "border-[#D4AF37] bg-[#F7F4EC] font-semibold text-[#7F5416]"
-                    : "border-[#E5DEC9] bg-white text-[#786D5E] hover:border-[#D4AF37]"
-                }`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={preset.src} alt="" className="h-4 w-4 rounded object-cover" />
-                <span>{preset.label}</span>
-                <span>{selected ? "✓" : "+"}</span>
-              </button>
-            );
-          })}
+      {presets.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-[#786D5E] uppercase">
+            Store Library Quick Presets
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {presets.map((preset) => {
+              const selected = images.includes(preset.src);
+              return (
+                <button
+                  key={preset.src}
+                  type="button"
+                  onClick={() => togglePresetImage(preset.src)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] transition-colors ${
+                    selected
+                      ? "border-[#D4AF37] bg-[#F7F4EC] font-semibold text-[#7F5416]"
+                      : "border-[#E5DEC9] bg-white text-[#786D5E] hover:border-[#D4AF37]"
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={preset.src} alt="" className="h-4 w-4 rounded object-cover" />
+                  <span>{preset.label}</span>
+                  <span>{selected ? "✓" : "+"}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Lightbox Image Preview Modal */}
       {activePreviewSrc && previewIdx !== null && (

@@ -2,38 +2,18 @@
 
 import { useState } from "react";
 import { CategoriesManager } from "@/components/CategoriesManager";
+import { CollectionsManager } from "@/components/CollectionsManager";
+import { WeightInput } from "@/components/product-builder/WeightInput";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { metalRatesData, stockRecords } from "@/lib/dashboardData";
 import { formatPrice } from "@/lib/format";
-import { products } from "@store/lib/products";
 
 export function CategoriesView() {
   return <CategoriesManager />;
 }
 
 export function CollectionsView() {
-  const collections = [
-    { name: "Swarna", slug: "swarna", designs: 5, tagline: "Heirloom 22K gold pieces for everyday grace", featured: true },
-    { name: "Noor", slug: "noor", designs: 4, tagline: "Hand-worked filigree & festive gold silhouettes", featured: true },
-    { name: "Bestsellers", slug: "bestsellers", designs: products.filter((p) => p.isBestseller).length, tagline: "Top customer favourites across Lucknow & online", featured: true },
-    { name: "New Arrivals", slug: "new", designs: products.filter((p) => p.isNew).length, tagline: "Fresh pieces straight from our Aminabad workshop", featured: true },
-  ];
-
-  return (
-    <>
-      <PageHeader title="Collections" subtitle="Curated editorial collections displayed on the storefront homepage" />
-      <div className="grid gap-4 md:grid-cols-2">
-        {collections.map((col) => (
-          <Card key={col.slug} title={col.name} subtitle={col.tagline}>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted">{col.designs} designs linked</span>
-              <Badge tone="gold">{col.featured ? "Featured on Home" : "Active"}</Badge>
-            </div>
-          </Card>
-        ))}
-      </div>
-    </>
-  );
+  return <CollectionsManager />;
 }
 
 export function ProductAttributesView() {
@@ -173,12 +153,9 @@ export function ProductPricingView() {
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-xs font-medium text-muted uppercase">
               Net Gold Weight (g)
-              <input
-                type="number"
-                step="0.1"
-                min="0.5"
+              <WeightInput
                 value={netWeight}
-                onChange={(e) => setNetWeight(Number(e.target.value) || 0)}
+                onChange={setNetWeight}
                 className="mt-1.5 h-10 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm font-semibold text-ink"
               />
             </label>

@@ -707,89 +707,406 @@ export function GoldSavingSchemeView({ mode }: { mode: "overview" | "installment
   );
 }
 
+type AdminTicketRow = {
+  _id: string;
+  ticketCode: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: "Open" | "In Progress" | "Resolved" | "Closed";
+  resolutionNote: string;
+  adminEmailSent: boolean;
+  whatsappDispatchStatus: string;
+  createdAt: string;
+};
+
+function mapAdminTicket(raw: Record<string, unknown>): AdminTicketRow {
+  const s = String(raw.status ?? "Open");
+  const status: AdminTicketRow["status"] =
+    s === "In Progress" || s === "Resolved" || s === "Closed" ? s : "Open";
+  return {
+    _id: String(raw._id ?? ""),
+    ticketCode: String(raw.ticketCode ?? raw._id ?? "TKT"),
+    customerName: String(raw.customerName ?? "Customer"),
+    customerEmail: String(raw.customerEmail ?? ""),
+    customerPhone: String(raw.customerPhone ?? ""),
+    category: String(raw.category ?? "General"),
+    subject: String(raw.subject ?? ""),
+    message: String(raw.message ?? ""),
+    status,
+    resolutionNote: String(raw.resolutionNote ?? ""),
+    adminEmailSent: Boolean(raw.adminEmailSent),
+    whatsappDispatchStatus: String(raw.whatsappDispatchStatus ?? "link_ready"),
+    createdAt: String(raw.createdAt ?? "").slice(0, 10),
+  };
+}
+
+function ticketBadgeTone(status: AdminTicketRow["status"]) {
+  if (status === "Resolved") return "green";
+  if (status === "Closed") return "slate";
+  if (status === "In Progress") return "gold";
+  return "amber";
+}
+
 export function SupportComplaintsView() {
   const auth = useAuthSession();
-  const [tickets, setTickets] = useState([
-    { id: "TKT-402", subject: "Ring size adjustment enquiry", date: "2026-11-28", status: "Resolved" },
-    { id: "TKT-401", subject: "BIS HUID digital certificate copy", date: "2026-11-21", status: "Resolved" },
-  ]);
+  const [tickets, setTickets] = useState<AdminTicketRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<string>("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selected, setSelected] = useState<AdminTicketRow | null>(null);
+  const [editStatus, setEditStatus] = useState<AdminTicketRow["status"]>("Open");
+  const [editNote, setEditNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
 
   useEffect(() => {
     if (!auth) return;
+    let active = true;
     customerApi
       .listTickets()
       .then((res) => {
-        if (res.items?.length) {
-          setTickets(
-            res.items.map((t) => ({
-              id: String(t.ticketCode ?? t._id),
-              subject: String(t.subject ?? ""),
-              date: String(t.createdAt ?? "").slice(0, 10),
-              status: String(t.status ?? "Open"),
-            })),
-          );
-        }
+        if (!active) return;
+        setTickets((res.items ?? []).map(mapAdminTicket));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [auth]);
+
+  const openTicketReview = (row: AdminTicketRow) => {
+    setSelected(row);
+    setEditStatus(row.status);
+    setEditNote(row.resolutionNote);
+    setFeedback(null);
+  };
+
+  const handleSaveReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const updated = await customerApi.updateTicket(selected._id, {
+        status: editStatus,
+        resolutionNote: editNote.trim(),
+      });
+      const mapped = mapAdminTicket({
+        ...selected,
+        ...updated,
+        status: editStatus,
+        resolutionNote: editNote.trim(),
+      });
+      setTickets((prev) => prev.map((t) => (t._id === selected._id ? mapped : t)));
+      setSelected(mapped);
+      setFeedback("Query status and showroom response saved.");
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Could not update query.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const submitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim()) return;
-    let code = `TKT-${403 + tickets.length}`;
     if (auth) {
       try {
         const res = await customerApi.createTicket({ subject: subject.trim() });
-        code = String(res.ticketCode ?? code);
+        setTickets((prev) => [mapAdminTicket(res), ...prev]);
+        setSubject("");
       } catch {}
     }
-    setTickets((prev) => [{ id: code, subject: subject.trim(), date: new Date().toISOString().slice(0, 10), status: "Open" }, ...prev]);
-    setSubject("");
   };
+
+  const filtered = tickets.filter((t) => {
+    if (statusFilter !== "All" && t.status !== statusFilter) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      t.ticketCode.toLowerCase().includes(q) ||
+      t.customerName.toLowerCase().includes(q) ||
+      t.customerEmail.toLowerCase().includes(q) ||
+      t.customerPhone.toLowerCase().includes(q) ||
+      t.subject.toLowerCase().includes(q) ||
+      t.category.toLowerCase().includes(q)
+    );
+  });
+
+  const openCount = tickets.filter((t) => t.status === "Open").length;
+  const progressCount = tickets.filter((t) => t.status === "In Progress").length;
+  const resolvedCount = tickets.filter((t) => t.status === "Resolved" || t.status === "Closed").length;
 
   return (
     <>
-      <PageHeader title="Support & Complaints" subtitle="Direct assistance from our Lucknow customer concierge team" />
-      <form onSubmit={submitTicket} className="card mb-4 flex flex-wrap gap-3">
+      <PageHeader
+        title="Customer Queries & Support"
+        subtitle="Review website contact queries, respond to customers via Email or WhatsApp, and update resolution status"
+        badge={`${tickets.length} Total`}
+      />
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Open Queries" value={String(openCount)} hint="awaiting concierge review" />
+        <StatCard label="In Progress" value={String(progressCount)} hint="currently being handled" />
+        <StatCard label="Resolved / Closed" value={String(resolvedCount)} hint="completed enquiries" />
+        <StatCard label="Total Queries" value={String(tickets.length)} hint="synced from customer support" />
+      </div>
+
+      <section className="card mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {["All", "Open", "In Progress", "Resolved", "Closed"].map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setStatusFilter(tab)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                statusFilter === tab
+                  ? "bg-primary text-white"
+                  : "border border-line bg-canvas/60 text-muted hover:text-ink"
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+
         <input
-          type="text"
-          required
-          value={subject}
-          onChange={(e) => setSubject(e.target.value)}
-          placeholder="Describe your question or issue..."
-          className="h-10 min-w-64 flex-1 rounded-xl border border-line bg-canvas/50 px-3 text-sm"
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search ticket, customer name, phone, email, subject..."
+          className="h-9 min-w-64 flex-1 rounded-xl border border-line bg-canvas/50 px-3 text-xs sm:max-w-sm"
         />
-        <button type="submit" className="h-10 rounded-xl bg-primary px-5 text-xs font-semibold text-white hover:bg-primary-dark">
-          Raise Ticket
-        </button>
-      </form>
+      </section>
+
       <section className="card">
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
               <tr>
                 <th>Ticket ID</th>
-                <th>Subject</th>
+                <th>Customer &amp; Contact</th>
+                <th>Category</th>
+                <th>Query Subject</th>
+                <th>Alerts Sent</th>
                 <th>Opened</th>
                 <th>Status</th>
+                <th className="text-right">Action</th>
               </tr>
             </thead>
             <tbody>
-              {tickets.map((t) => (
-                <tr key={t.id}>
-                  <td className="font-mono text-xs font-semibold text-primary-dark">{t.id}</td>
-                  <td className="font-semibold">{t.subject}</td>
-                  <td className="text-muted">{formatDate(t.date)}</td>
-                  <td>
-                    <Badge tone={t.status === "Resolved" || t.status === "Closed" ? "green" : "amber"}>{t.status}</Badge>
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-xs text-muted">
+                    Loading customer queries...
                   </td>
                 </tr>
-              ))}
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-xs text-muted">
+                    No customer queries match the current filter.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((t) => (
+                  <tr key={t._id || t.ticketCode}>
+                    <td className="font-mono text-xs font-semibold text-primary-dark">{t.ticketCode}</td>
+                    <td className="text-xs">
+                      <p className="font-semibold text-ink">{t.customerName}</p>
+                      {(t.customerPhone || t.customerEmail) && (
+                        <p className="text-muted">
+                          {[t.customerPhone, t.customerEmail].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                    </td>
+                    <td className="text-xs text-muted">{t.category}</td>
+                    <td className="max-w-xs text-xs">
+                      <p className="truncate font-semibold text-ink">{t.subject}</p>
+                      {t.message && <p className="truncate text-muted">{t.message}</p>}
+                    </td>
+                    <td className="text-xs">
+                      <span className={t.adminEmailSent ? "font-medium text-emerald-700" : "text-muted"}>
+                        {t.adminEmailSent ? "Email sent" : "Dashboard only"}
+                      </span>
+                    </td>
+                    <td className="text-xs text-muted">{t.createdAt ? formatDate(t.createdAt) : "—"}</td>
+                    <td>
+                      <Badge tone={ticketBadgeTone(t.status)}>{t.status}</Badge>
+                    </td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => openTicketReview(t)}
+                        className="rounded-lg border border-primary/40 bg-tint px-3 py-1 text-xs font-semibold text-primary-dark hover:bg-primary hover:text-white"
+                      >
+                        Review
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </section>
+
+      <form onSubmit={submitTicket} className="card mt-4 flex flex-wrap gap-3">
+        <input
+          type="text"
+          required
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          placeholder="Log internal or walk-in customer query..."
+          className="h-10 min-w-64 flex-1 rounded-xl border border-line bg-canvas/50 px-3 text-sm"
+        />
+        <button type="submit" className="h-10 rounded-xl bg-primary px-5 text-xs font-semibold text-white hover:bg-primary-dark">
+          Add Internal Query
+        </button>
+      </form>
+
+      {selected && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelected(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between border-b border-line pb-3">
+              <div>
+                <p className="font-mono text-xs font-bold text-primary-dark">{selected.ticketCode}</p>
+                <h3 className="text-base font-semibold text-ink">{selected.subject}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-muted"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs">
+              <div className="grid gap-2 rounded-xl border border-line bg-canvas/50 p-3.5 sm:grid-cols-2">
+                <div>
+                  <span className="text-muted">Customer:</span>{" "}
+                  <strong className="text-ink">{selected.customerName}</strong>
+                </div>
+                <div>
+                  <span className="text-muted">Category:</span>{" "}
+                  <strong className="text-ink">{selected.category}</strong>
+                </div>
+                <div>
+                  <span className="text-muted">Phone:</span>{" "}
+                  <strong className="text-ink">{selected.customerPhone || "Not provided"}</strong>
+                </div>
+                <div>
+                  <span className="text-muted">Email:</span>{" "}
+                  <strong className="text-ink">{selected.customerEmail || "Not provided"}</strong>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-line bg-white p-3.5">
+                <p className="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+                  Customer Query Details
+                </p>
+                <p className="whitespace-pre-line text-ink">
+                  {selected.message || "No additional message provided."}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {selected.customerPhone && (
+                  <a
+                    href={`https://wa.me/${selected.customerPhone.replace(/\D/g, "")}?text=${encodeURIComponent(
+                      `Hello ${selected.customerName}, regarding your Dhammawat Jewellers query ${selected.ticketCode} (${selected.subject}): `,
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Reply on WhatsApp ↗
+                  </a>
+                )}
+                {selected.customerEmail && (
+                  <a
+                    href={`mailto:${selected.customerEmail}?subject=${encodeURIComponent(
+                      `Re: [${selected.ticketCode}] ${selected.subject}`,
+                    )}`}
+                    className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary"
+                  >
+                    Reply by Email
+                  </a>
+                )}
+                {selected.customerPhone && (
+                  <a
+                    href={`tel:${selected.customerPhone.replace(/\s+/g, "")}`}
+                    className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary"
+                  >
+                    Call Customer
+                  </a>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveReview} className="space-y-3 border-t border-line pt-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-muted">Status</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as AdminTicketRow["status"])}
+                    className="h-9 w-full rounded-xl border border-line bg-canvas/50 px-3 text-xs"
+                  >
+                    <option value="Open">Open</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Resolved">Resolved</option>
+                    <option value="Closed">Closed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-muted">
+                    Admin Response / Resolution Note (visible to customer)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    placeholder="Write your showroom reply or resolution details..."
+                    className="w-full rounded-xl border border-line bg-canvas/50 p-2.5 text-xs"
+                  />
+                </div>
+                {feedback && <p className="text-xs font-medium text-emerald-700">{feedback}</p>}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(null)}
+                    className="h-9 rounded-xl border border-line px-4 text-xs font-semibold text-muted"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-white hover:bg-primary-dark disabled:opacity-60"
+                  >
+                    {saving ? "Saving..." : "Save Response"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

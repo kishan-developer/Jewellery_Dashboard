@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authApi, useAuthSession } from "@/lib/apiClient";
-import { getRoleHomePath } from "@/lib/navigation";
+import { getScopedHomePath } from "@/lib/navigation";
 import { getAuthRoleName } from "@/lib/session";
 import { site } from "@store/lib/site";
 import logo from "../../../public/Dhammawat_jewellers_logo.jpeg";
@@ -58,7 +58,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!auth) return;
-    router.replace(getRoleHomePath(getAuthRoleName(auth.user.role)));
+    router.replace(getScopedHomePath(getAuthRoleName(auth.user.role), auth.user._id));
   }, [auth, router]);
 
   useEffect(() => {
@@ -84,7 +84,7 @@ export default function LoginPage() {
     setSuccess(null);
     try {
       const res = await authApi.login(email.trim(), password);
-      const target = getRoleHomePath(getAuthRoleName(res.user.role));
+      const target = getScopedHomePath(getAuthRoleName(res.user.role), res.user._id);
       router.replace(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid email or password. Please try again.");

@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { AreaChart, BarList, DonutChart } from "@/components/charts";
 import { OrdersTable } from "@/components/OrdersTable";
+import { ScopedLink } from "@/components/ScopedLink";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { categorySales, funnel, monthly, orders, periodLabel, productSales, totals, trafficSources } from "@/lib/analytics";
 import { initialUsers, notificationsData, stockRecords } from "@/lib/dashboardData";
@@ -19,18 +19,18 @@ export default function Overview() {
         subtitle={`Dhammawat Jewellers · Lucknow operations & storefront · ${periodLabel}`}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link
+            <ScopedLink
               href="/products/new"
               className="rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-dark"
             >
               + Add Product
-            </Link>
-            <Link
+            </ScopedLink>
+            <ScopedLink
               href="/all-users"
               className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:border-primary hover:text-primary-dark"
             >
               Manage Users
-            </Link>
+            </ScopedLink>
           </div>
         }
       />
@@ -51,9 +51,9 @@ export default function Overview() {
             14K: <strong className="text-white">{formatPrice(goldRates.gold14kPer10g)}</strong>/10g
           </span>
         </div>
-        <Link href="/gold-rate-settings" className="w-fit font-medium text-gold-light underline underline-offset-4 hover:text-white">
+        <ScopedLink href="/gold-rate-settings" className="w-fit font-medium text-gold-light underline underline-offset-4 hover:text-white">
           Set rates &amp; auto-price
-        </Link>
+        </ScopedLink>
       </section>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -74,34 +74,34 @@ export default function Overview() {
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Link href="/all-users" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
+        <ScopedLink href="/all-users" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
           <div className="min-w-0">
             <p className="truncate text-[11px] text-muted uppercase sm:text-xs">Admins &amp; Managers</p>
             <p className="mt-1 text-lg font-semibold sm:text-xl">{activeStaff} active</p>
           </div>
           <Badge tone="gold">Users</Badge>
-        </Link>
-        <Link href="/low-stock-alerts" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
+        </ScopedLink>
+        <ScopedLink href="/low-stock-alerts" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
           <div className="min-w-0">
             <p className="truncate text-[11px] text-muted uppercase sm:text-xs">Low Stock Vault</p>
             <p className="mt-1 text-lg font-semibold sm:text-xl">{lowStockCount} designs</p>
           </div>
           <Badge tone="amber">Action</Badge>
-        </Link>
-        <Link href="/notifications" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
+        </ScopedLink>
+        <ScopedLink href="/notifications" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
           <div className="min-w-0">
             <p className="truncate text-[11px] text-muted uppercase sm:text-xs">Unread Alerts</p>
             <p className="mt-1 text-lg font-semibold sm:text-xl">{unreadAlerts} alerts</p>
           </div>
           <Badge tone="red">Inbox</Badge>
-        </Link>
-        <Link href="/business-analytics" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
+        </ScopedLink>
+        <ScopedLink href="/business-analytics" className="card flex flex-col justify-between gap-2 transition-colors hover:border-primary sm:flex-row sm:items-center">
           <div className="min-w-0">
             <p className="truncate text-[11px] text-muted uppercase sm:text-xs">Branches Open</p>
             <p className="mt-1 text-lg font-semibold sm:text-xl">3 Lucknow</p>
           </div>
           <Badge tone="green">Live</Badge>
-        </Link>
+        </ScopedLink>
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
@@ -138,9 +138,9 @@ export default function Overview() {
       <section className="card mt-4">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="card-title">Recent orders</h2>
-          <Link href="/orders" className="text-sm text-primary-dark underline underline-offset-4">
+          <ScopedLink href="/orders" className="text-sm text-primary-dark underline underline-offset-4">
             View all
-          </Link>
+          </ScopedLink>
         </div>
         <OrdersTable orders={orders.slice(0, 6)} />
       </section>
