@@ -2,8 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import type { BannerSlide } from "@/app/api/banners/route";
-import { bannersApi, resolveMediaUrl, uploadsApi, useAuthSession } from "@/lib/apiClient";
+import {
+  type BannerSlide,
+  bannersApi,
+  mapBannerSlide,
+  resolveMediaUrl,
+  uploadsApi,
+  useAuthSession,
+} from "@/lib/apiClient";
+import fallbackBanners from "@store/data/banners.json";
 
 const destinationPresets = [
   { label: "All Products", href: "/products" },
@@ -33,24 +40,36 @@ export function HomeBannersManager() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/banners", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Failed to fetch"))))
-      .then((data: { slides: BannerSlide[]; library: string[] }) => {
+    const loadBanners = auth ? bannersApi.listAll() : bannersApi.listPublic();
+    Promise.all([
+      loadBanners.catch(() => null),
+      auth ? uploadsApi.list("banners").catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([bannerRes, uploadRes]) => {
         if (!active) return;
-        setSlides(data.slides ?? []);
-        setLibrary(data.library ?? []);
+        const rawItems = (bannerRes?.items ?? bannerRes?.slides ?? []) as Record<string, unknown>[];
+        const loadedSlides =
+          rawItems.length > 0
+            ? rawItems.map((item, idx) => mapBannerSlide(item, idx))
+            : (fallbackBanners as BannerSlide[]);
+        setSlides(loadedSlides);
+
+        const uploadedUrls = (uploadRes?.items ?? []).map((u) => resolveMediaUrl(u.url)).filter(Boolean);
+        const slideUrls = loadedSlides.map((s) => s.image).filter((v): v is string => Boolean(v));
+        setLibrary(Array.from(new Set([...uploadedUrls, ...slideUrls])));
         setLoading(false);
       })
       .catch(() => {
         if (active) {
-          setNotice({ tone: "error", text: "Could not load banner settings." });
+          setSlides(fallbackBanners as BannerSlide[]);
+          setNotice({ tone: "error", text: "Could not load banner settings from Backend API." });
           setLoading(false);
         }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [auth]);
 
   const flashNotice = (tone: "success" | "error", text: string) => {
     setNotice({ tone, text });
@@ -97,32 +116,17 @@ export function HomeBannersManager() {
 
   const handleUploadImage = async (slideId: string, file: File | undefined) => {
     if (!file) return;
+    if (!auth) {
+      flashNotice("error", "Please sign in as Admin to upload banner images to Backend API.");
+      return;
+    }
     setUploadingId(slideId);
     try {
-      let uploadedUrl: string | undefined;
-      if (auth) {
-        try {
-          const uploaded = await uploadsApi.uploadFile(file, "banners");
-          uploadedUrl = resolveMediaUrl(uploaded.url);
-        } catch {
-          // Fallback to local Next.js upload route
-        }
-      }
-      if (!uploadedUrl) {
-        const body = new FormData();
-        body.append("file", file);
-        const headers: Record<string, string> = {};
-        if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
-        const res = await fetch("/api/banners/upload", { method: "POST", headers, body });
-        const data = (await res.json()) as { image?: string; error?: string };
-        if (!res.ok || !data.image) {
-          throw new Error(data.error || "Upload failed");
-        }
-        uploadedUrl = data.image;
-      }
+      const uploaded = await uploadsApi.uploadFile(file, "banners");
+      const uploadedUrl = resolveMediaUrl(uploaded.url);
       updateSlide(slideId, { image: uploadedUrl });
-      setLibrary((prev) => (prev.includes(uploadedUrl!) ? prev : [uploadedUrl!, ...prev]));
-      flashNotice("success", `Uploaded ${uploadedUrl} — click "Save Banners" to publish live.`);
+      setLibrary((prev) => (prev.includes(uploadedUrl) ? prev : [uploadedUrl, ...prev]));
+      flashNotice("success", `Uploaded ${uploadedUrl} — click "Save & Publish Live" to sync.`);
     } catch (error) {
       flashNotice("error", error instanceof Error ? error.message : "Image upload failed");
     } finally {
@@ -131,50 +135,17 @@ export function HomeBannersManager() {
   };
 
   const saveAll = async () => {
+    if (!auth) {
+      flashNotice("error", "Please sign in at /login as Admin to publish banners.");
+      return;
+    }
     setSaving(true);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
-      const res = await fetch("/api/banners", {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({ slides }),
-      });
-      const data = (await res.json()) as { slides?: BannerSlide[]; library?: string[]; error?: string };
-      if (!res.ok) throw new Error(data.error || "Save failed");
-      if (data.slides) setSlides(data.slides);
-      if (data.library) setLibrary(data.library);
-
-      let backendSynced = false;
-      if (auth && data.slides) {
-        try {
-          const existing = await bannersApi.listAll();
-          const existingList = (existing.items ?? existing.slides ?? []) as Record<string, unknown>[];
-          if (existingList.length === 0) {
-            for (let i = 0; i < data.slides.length; i++) {
-              const s = data.slides[i];
-              await bannersApi.create({
-                eyebrow: s.eyebrow || "Featured",
-                title: s.title || `Banner ${i + 1}`,
-                text: s.text || "",
-                cta: s.cta || "Shop now",
-                href: s.href || "/products",
-                background: s.background,
-                image: s.image,
-                active: s.active,
-                order: i,
-              });
-            }
-          }
-          backendSynced = true;
-        } catch {}
-      }
-
+      const res = await bannersApi.sync(slides, "hero");
+      const nextSlides = (res.items ?? []).map((item, idx) => mapBannerSlide(item, idx));
+      if (nextSlides.length > 0) setSlides(nextSlides);
       setDirty(false);
-      flashNotice(
-        "success",
-        `Home page banners saved and published live${backendSynced ? " + synced to Backend API" : ""}!`,
-      );
+      flashNotice("success", "Home page banners saved and synced to Backend API!");
     } catch (error) {
       flashNotice("error", error instanceof Error ? error.message : "Could not save banners");
     } finally {

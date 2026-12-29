@@ -660,18 +660,15 @@ function ProductEditorForm({
 
   useEffect(() => {
     let active = true;
-    const loadRates = auth
-      ? metalRatesApi.caratRates().catch(() => null)
-      : fetch("/api/gold-rates", { cache: "no-store" })
-          .then((res) => (res.ok ? res.json() : null))
-          .catch(() => null);
-
-    Promise.resolve(loadRates).then((data) => {
-      const rateObj = (data as Record<string, unknown> | null)?.gold24kPer10g
-        ? (data as GoldRatesInput)
-        : ((data as { data?: GoldRatesInput } | null)?.data ?? null);
-      if (active && rateObj?.gold24kPer10g) setLiveRates(rateObj);
-    });
+    metalRatesApi
+      .caratRates()
+      .catch(() => null)
+      .then((data) => {
+        const rateObj = (data as Record<string, unknown> | null)?.gold24kPer10g
+          ? (data as GoldRatesInput)
+          : ((data as { data?: GoldRatesInput } | null)?.data ?? null);
+        if (active && rateObj?.gold24kPer10g) setLiveRates(rateObj);
+      });
 
     if (auth) {
       categoriesApi
@@ -912,34 +909,16 @@ function ProductEditorForm({
   };
 
   const handleUpdateBullionRates = async (nextRates: GoldRatesInput) => {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
-    const res = await fetch("/api/gold-rates", {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        gold24kPer10g: nextRates.gold24kPer10g,
-        gold18kPer10g: nextRates.gold18kPer10g,
-        gold14kPer10g: nextRates.gold14kPer10g,
-        otherMetals: nextRates.otherMetals ?? [],
-        updatedBy: auth?.user.name ?? "Admin",
-      }),
+    if (!auth) {
+      throw new Error("Please sign in as Admin to update bullion rates.");
+    }
+    await metalRatesApi.setCaratRates({
+      gold24kPer10g: nextRates.gold24kPer10g,
+      gold18kPer10g: nextRates.gold18kPer10g,
+      gold14kPer10g: nextRates.gold14kPer10g,
+      otherMetals: nextRates.otherMetals,
+      city: "Lucknow",
     });
-    if (!res.ok) {
-      const errData = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errData.error || "Failed to update rates");
-    }
-    if (auth) {
-      await metalRatesApi
-        .setCaratRates({
-          gold24kPer10g: nextRates.gold24kPer10g,
-          gold18kPer10g: nextRates.gold18kPer10g,
-          gold14kPer10g: nextRates.gold14kPer10g,
-          otherMetals: nextRates.otherMetals,
-          city: "Lucknow",
-        })
-        .catch(() => {});
-    }
     setLiveRates(nextRates);
   };
 

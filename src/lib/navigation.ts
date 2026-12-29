@@ -82,6 +82,7 @@ export const roles: Role[] = [
         "Collections",
         "Home Page",
         "Home Banners",
+        "Website Navigation",
         "Product Attributes",
         "Barcode Management",
         "Product Pricing",

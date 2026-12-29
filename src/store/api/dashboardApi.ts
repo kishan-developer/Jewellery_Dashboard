@@ -14,7 +14,7 @@ import {
 } from "../slices/authSlice";
 
 export const DASHBOARD_API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1"
+  process.env.NEXT_PUBLIC_API_URL || "https://api.dhammawatjewellers.com/api/v1"
 ).replace(/\/$/, "");
 export const DASHBOARD_API_ORIGIN = DASHBOARD_API_BASE_URL.replace(/\/api\/v1$/, "");
 

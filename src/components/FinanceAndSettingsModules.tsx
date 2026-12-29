@@ -22,7 +22,6 @@ import { previewRepricedProduct, repriceAllManagedProducts, useManagedProducts }
 import initialGoldRates from "@store/data/gold-rates.json";
 import type {
   GoldRateHistoryEntry,
-  GoldRatesConfig,
   OtherMetalCategory,
   OtherMetalRate,
   OtherMetalRateUnit,
@@ -507,6 +506,12 @@ export function FinanceLedgerView({
   };
 
   const handleDeleteManualRow = async (row: LedgerRow) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete manual transaction ${row.id} (${row.party})?`)
+    ) {
+      return;
+    }
     if (auth && row.recordId && row.isManual) {
       try {
         await financeApi.deleteTransaction(row.recordId);
@@ -1652,15 +1657,18 @@ export function GoldRateSettingsView() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/gold-rates", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: GoldRatesConfig | null) => {
-        if (!active || !data) return;
-        setGold24k(data.gold24kPer10g);
-        setGold18k(data.gold18kPer10g);
-        setGold14k(data.gold14kPer10g);
-        if (Array.isArray(data.otherMetals)) setOtherMetals(data.otherMetals);
-        if (Array.isArray(data.history)) setHistory(data.history);
+    metalRatesApi
+      .caratRates()
+      .then((raw) => {
+        if (!active || !raw) return;
+        const g24 = Number(raw.gold24kPer10g);
+        const g18 = Number(raw.gold18kPer10g);
+        const g14 = Number(raw.gold14kPer10g);
+        if (g24 > 0) setGold24k(g24);
+        if (g18 > 0) setGold18k(g18);
+        if (g14 > 0) setGold14k(g14);
+        if (Array.isArray(raw.otherMetals)) setOtherMetals(raw.otherMetals as OtherMetalRate[]);
+        if (Array.isArray(raw.history)) setHistory(raw.history as GoldRateHistoryEntry[]);
       })
       .catch(() => {});
     return () => {
@@ -1684,6 +1692,13 @@ export function GoldRateSettingsView() {
   };
 
   const removeOtherMetal = (id: string) => {
+    const target = otherMetals.find((item) => item.id === id);
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Remove metal/stone rate "${target?.name || id}"?`)
+    ) {
+      return;
+    }
     setOtherMetals((prev) => prev.filter((item) => item.id !== id));
   };
 
@@ -1717,43 +1732,27 @@ export function GoldRateSettingsView() {
       }))
       .filter((item) => item.name.length > 0 && item.rate > 0);
 
+    if (!auth) {
+      setNotice({ tone: "error", text: "Please sign in as Admin to publish bullion rates to Backend API." });
+      setSaving(false);
+      return;
+    }
+
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (auth?.accessToken) headers.Authorization = `Bearer ${auth.accessToken}`;
-      const res = await fetch("/api/gold-rates", {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({
-          gold24kPer10g: gold24k,
-          gold18kPer10g: gold18k,
-          gold14kPer10g: gold14k,
-          otherMetals: cleanedOtherMetals,
-          updatedBy: auth?.user.name ?? "Kishan Dhammawat",
-        }),
+      const data = await metalRatesApi.setCaratRates({
+        gold24kPer10g: gold24k,
+        gold18kPer10g: gold18k,
+        gold14kPer10g: gold14k,
+        otherMetals: cleanedOtherMetals,
+        city: "Lucknow",
       });
-      const data = (await res.json()) as GoldRatesConfig & { error?: string };
-      if (!res.ok) throw new Error(data.error || "Failed to save rates");
 
-      let backendSynced = false;
-      if (auth) {
-        try {
-          await metalRatesApi.setCaratRates({
-            gold24kPer10g: gold24k,
-            gold18kPer10g: gold18k,
-            gold14kPer10g: gold14k,
-            otherMetals: cleanedOtherMetals,
-            city: "Lucknow",
-          });
-          backendSynced = true;
-        } catch {}
-      }
-
-      if (Array.isArray(data.otherMetals)) setOtherMetals(data.otherMetals);
-      if (Array.isArray(data.history)) setHistory(data.history);
+      if (Array.isArray(data.otherMetals)) setOtherMetals(data.otherMetals as OtherMetalRate[]);
+      if (Array.isArray(data.history)) setHistory(data.history as GoldRateHistoryEntry[]);
       const count = repriceAllManagedProducts(currentRates);
       setNotice({
         tone: "success",
-        text: `Published 24K / 18K / 14K${cleanedOtherMetals.length ? ` + ${cleanedOtherMetals.length} other metal/stone` : ""} rates and auto-updated ${count} product prices${backendSynced ? " + synced to Express Backend DB" : ""}!`,
+        text: `Published 24K / 18K / 14K${cleanedOtherMetals.length ? ` + ${cleanedOtherMetals.length} other metal/stone` : ""} rates to Backend DB and auto-updated ${count} product prices!`,
       });
     } catch (error) {
       setNotice({

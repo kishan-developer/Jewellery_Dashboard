@@ -213,10 +213,38 @@ export const metalRatesApi = {
   history: () => apiRequest<{ items: Record<string, unknown>[] }>("/metal-rates/history"),
 };
 
+export type BannerSlide = {
+  id: string;
+  eyebrow: string;
+  title: string;
+  text: string;
+  cta: string;
+  href: string;
+  background: string;
+  image?: string;
+  active: boolean;
+};
+
+export function mapBannerSlide(raw: Record<string, unknown>, index = 0): BannerSlide {
+  return {
+    id: String(raw._id ?? raw.id ?? `banner-${index + 1}`),
+    eyebrow: String(raw.eyebrow ?? ""),
+    title: String(raw.title ?? `Banner ${index + 1}`),
+    text: String(raw.text ?? ""),
+    cta: String(raw.cta ?? "Shop now"),
+    href: String(raw.href ?? "/products"),
+    background: String(raw.background ?? "from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]"),
+    image: typeof raw.image === "string" && raw.image.trim() ? raw.image.trim() : undefined,
+    active: typeof raw.active === "boolean" ? raw.active : Boolean(raw.isActive ?? true),
+  };
+}
+
 export const bannersApi = {
   listAll: () => apiRequest<{ items?: Record<string, unknown>[]; slides?: Record<string, unknown>[] }>("/banners/all"),
   listPublic: () => apiRequest<{ items?: Record<string, unknown>[]; slides?: Record<string, unknown>[] }>("/banners", { auth: false }),
   create: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/banners", { method: "POST", body }),
+  sync: (slides: BannerSlide[], slot: "hero" | "campaign" = "hero") =>
+    apiRequest<{ items?: Record<string, unknown>[] }>("/banners", { method: "PUT", body: { slot, slides } }),
   update: (id: string, body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>(`/banners/${id}`, { method: "PATCH", body }),
   reorder: (ids: string[]) => apiRequest("/banners/reorder", { method: "PUT", body: { ids } }),
@@ -424,9 +452,38 @@ export const notificationsApi = {
     apiRequest(`/notifications/${id}/read`, { method: "PATCH", body: { read } }),
 };
 
+export type StoreNavSubLink = {
+  id?: string;
+  label: string;
+  href: string;
+};
+
+export type StoreNavFeaturedCard = {
+  id?: string;
+  title: string;
+  href: string;
+  image: string;
+};
+
+export type StoreNavMenuItem = {
+  id: string;
+  label: string;
+  href: string;
+  enabled: boolean;
+  styles: StoreNavSubLink[];
+  curated: StoreNavSubLink[];
+  featured: StoreNavFeaturedCard[];
+};
+
 export const settingsApi = {
   get: () => apiRequest<Record<string, unknown>>("/settings", { auth: false }),
   update: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/settings", { method: "PATCH", body }),
+  getHomePage: () => apiRequest<{ homePage?: unknown }>("/settings/home-page", { auth: false }),
+  updateHomePage: (homePage: unknown) =>
+    apiRequest<{ homePage?: unknown }>("/settings/home-page", { method: "PUT", body: { homePage } }),
+  getNavigation: () => apiRequest<{ items?: StoreNavMenuItem[] | null }>("/settings/navigation", { auth: false }),
+  updateNavigation: (items: StoreNavMenuItem[]) =>
+    apiRequest<{ items?: StoreNavMenuItem[] }>("/settings/navigation", { method: "PUT", body: { items } }),
 };
 
 export const paymentsApi = {

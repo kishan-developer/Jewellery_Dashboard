@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { BannerSlide } from "@/app/api/banners/route";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import {
+  type BannerSlide,
+  bannersApi,
   categoriesApi,
-  getAuthSession,
+  mapBannerSlide,
   resolveMediaUrl,
   settingsApi,
   uploadsApi,
   useAuthSession,
 } from "@/lib/apiClient";
 import { syncManagedProductsFromBackend, useManagedProducts } from "@/lib/productStore";
+import fallbackBanners from "@store/data/banners.json";
 import {
   defaultHomePageConfig,
   type HomePageConfig,
@@ -63,23 +65,30 @@ export function HomeSectionsManager() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetch("/api/home-sections", { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
-      fetch("/api/banners", { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
+      settingsApi.getHomePage().catch(() => null),
+      (auth ? bannersApi.listAll() : bannersApi.listPublic()).catch(() => null),
       categoriesApi.list().catch(() => null),
-      auth ? settingsApi.get().catch(() => null) : Promise.resolve(null),
+      auth ? uploadsApi.list().catch(() => null) : Promise.resolve(null),
       auth ? syncManagedProductsFromBackend().catch(() => null) : Promise.resolve(null),
     ])
-      .then(([localData, bannersData, catData, remoteData]) => {
+      .then(([homeData, bannersData, catData, uploadData]) => {
         if (!active) return;
-        const typedLocal = localData as { config?: HomePageConfig; library?: string[] } | null;
-        if (typedLocal?.library) setLibrary(typedLocal.library);
 
-        const typedBanners = bannersData as { slides?: BannerSlide[] } | null;
-        if (Array.isArray(typedBanners?.slides)) setHeroSlides(typedBanners.slides);
+        const remoteHome = homeData?.homePage;
+        if (remoteHome && typeof remoteHome === "object") {
+          setConfig(normalizeHomeConfig(remoteHome));
+        }
+
+        const rawSlides = (bannersData?.items ?? bannersData?.slides ?? []) as Record<string, unknown>[];
+        const loadedSlides =
+          rawSlides.length > 0
+            ? rawSlides.map((item, idx) => mapBannerSlide(item, idx))
+            : (fallbackBanners as BannerSlide[]);
+        setHeroSlides(loadedSlides);
+
+        const uploadedUrls = (uploadData?.items ?? []).map((u) => resolveMediaUrl(u.url)).filter(Boolean);
+        const slideUrls = loadedSlides.map((s) => s.image).filter((v): v is string => Boolean(v));
+        setLibrary(Array.from(new Set([...uploadedUrls, ...slideUrls])));
 
         const rawCats = ((catData as { items?: Record<string, unknown>[]; data?: Record<string, unknown>[] } | null)
           ?.items ??
@@ -100,15 +109,6 @@ export function HomeSectionsManager() {
           );
         }
 
-        const remoteHome =
-          (remoteData as { homePage?: unknown; data?: { homePage?: unknown } } | null)?.homePage ??
-          (remoteData as { data?: { homePage?: unknown } } | null)?.data?.homePage;
-
-        if (remoteHome && typeof remoteHome === "object") {
-          setConfig(normalizeHomeConfig(remoteHome));
-        } else if (typedLocal?.config) {
-          setConfig(normalizeHomeConfig(typedLocal.config));
-        }
         setLoading(false);
       })
       .catch(() => {
@@ -152,44 +152,16 @@ export function HomeSectionsManager() {
       flashNotice("error", "Please select a JPG, PNG, or WEBP image file.");
       return;
     }
+    if (!auth) {
+      flashNotice("error", "Please sign in as Admin to upload images to Backend API.");
+      return;
+    }
     setUploadingKey(key);
     try {
-      if (auth) {
-        try {
-          const res = await uploadsApi.uploadFile(file, "banners");
-          const url = resolveMediaUrl(res.url);
-          onUrl(url);
-          setLibrary((prev) => (prev.includes(url) ? prev : [url, ...prev]));
-          return;
-        } catch {
-          // Fall back to /api/banners/upload below
-        }
-      }
-
-      const formData = new FormData();
-      formData.append("file", file);
-      const token = getAuthSession()?.accessToken ?? auth?.accessToken;
-      const uploadHeaders: Record<string, string> = {};
-      if (token) uploadHeaders.Authorization = `Bearer ${token}`;
-      const localUpload = await fetch("/api/banners/upload", {
-        method: "POST",
-        headers: uploadHeaders,
-        body: formData,
-      });
-      if (localUpload.ok) {
-        const uploaded = (await localUpload.json()) as { image?: string };
-        if (uploaded.image) {
-          onUrl(uploaded.image);
-          setLibrary((prev) => (prev.includes(uploaded.image!) ? prev : [uploaded.image!, ...prev]));
-          return;
-        }
-      }
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") onUrl(reader.result);
-      };
-      reader.readAsDataURL(file);
+      const res = await uploadsApi.uploadFile(file, "banners");
+      const url = resolveMediaUrl(res.url);
+      onUrl(url);
+      setLibrary((prev) => (prev.includes(url) ? prev : [url, ...prev]));
     } catch (err) {
       flashNotice("error", err instanceof Error ? err.message : "Image upload failed.");
     } finally {
@@ -217,52 +189,24 @@ export function HomeSectionsManager() {
   };
 
   const handlePublish = async () => {
+    if (!auth) {
+      flashNotice("error", "Authentication required — please sign in at /login as Admin to save changes.");
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {
-      let syncedDb = false;
-      if (auth) {
-        await settingsApi.update({ homePage: config });
-        syncedDb = true;
-      }
-
-      const token = getAuthSession()?.accessToken ?? auth?.accessToken;
-      if (!token) {
-        throw new Error("Authentication required — please sign in at /login as Admin to save changes.");
-      }
-
-      const res = await fetch("/api/home-sections", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ config }),
-      });
-      const localJson = (await res.json()) as { config?: HomePageConfig; library?: string[]; error?: string };
-      if (!res.ok) {
-        throw new Error(localJson.error || "Failed to save homepage sections file.");
-      }
-      if (localJson.library) setLibrary(localJson.library);
+      await settingsApi.updateHomePage(config);
 
       if (heroDirty && heroSlides.length > 0) {
-        const bRes = await fetch("/api/banners", {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ slides: heroSlides }),
-        });
-        if (!bRes.ok) throw new Error("Failed to save updated Hero slide images.");
+        const bRes = await bannersApi.sync(heroSlides, "hero");
+        const nextSlides = (bRes.items ?? []).map((item, idx) => mapBannerSlide(item, idx));
+        if (nextSlides.length > 0) setHeroSlides(nextSlides);
         setHeroDirty(false);
       }
 
       setDirty(false);
-      flashNotice(
-        "success",
-        `All homepage sections & images published${syncedDb ? " + synced to MongoDB" : ""}! Reload the storefront to preview.`,
-      );
+      flashNotice("success", "All homepage sections & images published to Backend API! Reload the storefront to preview.");
     } catch (err) {
       flashNotice("error", err instanceof Error ? err.message : "Could not save homepage configuration.");
     } finally {

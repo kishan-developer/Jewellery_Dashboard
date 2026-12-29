@@ -1393,6 +1393,9 @@ export function SupplierManagementView() {
   };
 
   const handleDeleteSupplier = async (sup: SupplierRow) => {
+    if (typeof window !== "undefined" && !window.confirm(`Delete supplier "${sup.name}"?`)) {
+      return;
+    }
     setNotice(null);
     try {
       if (auth && sup._id) {

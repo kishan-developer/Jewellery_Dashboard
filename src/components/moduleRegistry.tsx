@@ -20,6 +20,7 @@ import {
 } from "@/components/FinanceAndSettingsModules";
 import { HomeBannersManager } from "@/components/HomeBannersManager";
 import { HomeSectionsManager } from "@/components/HomeSectionsManager";
+import { WebsiteNavigationManager } from "@/components/WebsiteNavigationManager";
 import {
   DamagedJewelleryView,
   LowStockAlertsView,
@@ -71,6 +72,7 @@ export const moduleRenderers: Record<string, () => ReactNode> = {
   collections: () => <CollectionsView />,
   "home-page": () => <HomeSectionsManager />,
   "home-banners": () => <HomeBannersManager />,
+  "website-navigation": () => <WebsiteNavigationManager />,
   "product-attributes": () => <ProductAttributesView />,
   "barcode-management": () => <BarcodeManagementView />,
   "product-pricing": () => <ProductPricingView />,
