@@ -143,6 +143,7 @@ export function AdvancedSpecsSection({
               onChange={(e) => onFieldChange("goldColour", e.target.value)}
               className={builderInputCls}
             >
+              <option value="">Select gold colour</option>
               {!["Yellow Gold", "Rose Gold", "White Gold", "Two-Tone", "Three-Tone", "Antique / Matte"].includes(
                 goldColour,
               ) &&
@@ -161,7 +162,7 @@ export function AdvancedSpecsSection({
               type="text"
               value={finish}
               onChange={(e) => onFieldChange("finish", e.target.value)}
-              placeholder="High Polish / Matte / Antique"
+              placeholder="e.g. High Polish / Matte / Antique"
               className={builderInputCls}
             />
           </label>

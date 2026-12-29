@@ -2,11 +2,30 @@ type Datum = { label: string; value: number };
 
 const palette = ["#7f5416", "#a67121", "#d4a95f", "#ecd6ab", "#5c4a36"];
 
+function formatShortAxisLabel(label: string): string {
+  const ymMatch = label.match(/^(\d{4})-(\d{2})$/);
+  if (ymMatch) {
+    const dt = new Date(Number(ymMatch[1]), Number(ymMatch[2]) - 1, 1);
+    return dt.toLocaleString("en-IN", { month: "short" });
+  }
+  return label.split(" ")[0].slice(0, 3);
+}
+
 export function AreaChart({ data, format }: { data: Datum[]; format: (value: number) => string }) {
+  if (data.length === 0) {
+    return (
+      <div className="flex h-44 items-center justify-center text-xs text-muted sm:h-56">
+        No data recorded yet.
+      </div>
+    );
+  }
   const width = 600;
   const height = 200;
-  const max = Math.max(...data.map((datum) => datum.value)) * 1.1;
-  const points = data.map((datum, i) => [(i / (data.length - 1)) * width, height - (datum.value / max) * height]);
+  const max = Math.max(1, ...data.map((datum) => datum.value)) * 1.1;
+  const points = data.map((datum, i) => [
+    data.length === 1 ? width / 2 : (i / (data.length - 1)) * width,
+    height - (datum.value / max) * height,
+  ]);
   const line = points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
 
   return (
@@ -61,20 +80,50 @@ export function AreaChart({ data, format }: { data: Datum[]; format: (value: num
 }
 
 export function ColumnChart({ data, format }: { data: Datum[]; format: (value: number) => string }) {
-  const max = Math.max(...data.map((datum) => datum.value));
+  if (data.length === 0) {
+    return (
+      <div className="flex h-44 items-center justify-center text-xs text-muted sm:h-56">
+        No monthly records yet.
+      </div>
+    );
+  }
+
+  const max = Math.max(1, ...data.map((datum) => datum.value));
 
   return (
-    <div className="flex h-44 items-end gap-1 sm:h-56 sm:gap-2">
-      {data.map((datum) => (
-        <div key={datum.label} className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1.5 text-center sm:gap-2">
-          <div
-            title={`${datum.label}: ${format(datum.value)}`}
-            className="rounded-t-md bg-primary/70 transition-colors hover:bg-primary-dark"
-            style={{ height: `${(datum.value / max) * 100}%` }}
-          />
-          <span className="truncate text-[10px] text-muted sm:text-[11px]">{datum.label.split(" ")[0].slice(0, 3)}</span>
-        </div>
-      ))}
+    <div className="relative">
+      <div className="flex h-48 items-end gap-2 pt-5 sm:h-56 sm:gap-3">
+        {data.map((datum) => {
+          const pct = datum.value > 0 ? Math.max(8, Math.round((datum.value / max) * 100)) : 0;
+          return (
+            <div
+              key={datum.label}
+              className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5 text-center"
+            >
+              <span className="text-[10px] font-semibold tabular-nums text-[#6A5F51] group-hover:text-[#0A0A0A]">
+                {format(datum.value)}
+              </span>
+              <div className="flex w-full max-w-12 flex-1 items-end justify-center">
+                {pct > 0 ? (
+                  <div
+                    title={`${datum.label}: ${format(datum.value)}`}
+                    className="w-full rounded-t-lg bg-[#D4AF37]/80 transition-all duration-200 group-hover:bg-[#7F5416]"
+                    style={{ height: `${pct}%` }}
+                  />
+                ) : (
+                  <div
+                    title={`${datum.label}: ${format(datum.value)}`}
+                    className="h-1 w-full rounded-full bg-[#E6DFCF]"
+                  />
+                )}
+              </div>
+              <span className="w-full truncate text-[10px] font-medium text-muted sm:text-[11px]">
+                {formatShortAxisLabel(datum.label)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

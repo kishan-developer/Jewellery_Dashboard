@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ColumnChart } from "@/components/charts";
 import { Badge, Card, PageHeader, StatCard, StatusBadge } from "@/components/ui";
@@ -8,10 +9,13 @@ import {
   inventoryApi,
   ordersApi,
   productsApi,
+  settingsApi,
   useAuthSession,
 } from "@/lib/apiClient";
 import { monthly as fallbackMonthly, orders as fallbackOrders, type OrderStatus } from "@/lib/analytics";
 import { formatDate, formatNumber, formatPercent, formatPrice } from "@/lib/format";
+import { site } from "@store/lib/site";
+import logo from "../../public/Dhammawat_jewellers_logo.jpeg";
 
 type PaymentMethod = "Razorpay" | "UPI" | "Card" | "Cash" | "NetBanking";
 type PaymentStatus = "Paid" | "Pending" | "Refunded";
@@ -226,11 +230,69 @@ function escapeCsvCell(val: string | number | undefined): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function inrAmountInWords(amount: number): string {
+  const n = Math.max(0, Math.round(Number(amount) || 0));
+  if (n === 0) return "Rupees Zero Only";
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+  ];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const twoDigits = (v: number): string =>
+    v < 20 ? ones[v] : `${tens[Math.floor(v / 10)]}${v % 10 ? ` ${ones[v % 10]}` : ""}`.trim();
+  const threeDigits = (v: number): string => {
+    const h = Math.floor(v / 100);
+    const rem = v % 100;
+    return `${h ? `${ones[h]} Hundred` : ""}${h && rem ? " " : ""}${rem ? twoDigits(rem) : ""}`.trim();
+  };
+  const crore = Math.floor(n / 10_000_000);
+  const lakh = Math.floor((n % 10_000_000) / 100_000);
+  const thousand = Math.floor((n % 100_000) / 1_000);
+  const rest = n % 1_000;
+  const parts = [
+    crore ? `${twoDigits(crore)} Crore` : "",
+    lakh ? `${twoDigits(lakh)} Lakh` : "",
+    thousand ? `${twoDigits(thousand)} Thousand` : "",
+    rest ? threeDigits(rest) : "",
+  ].filter(Boolean);
+  return `Rupees ${parts.join(" ")} Only`;
+}
+
+type CompanyInvoiceProfile = {
+  brandName: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  email: string;
+  gstin: string;
+  bisRegistration: string;
+  stateCode: string;
+};
+
 export function OrdersManager() {
   const auth = useAuthSession();
 
   const [orders, setOrders] = useState<ManagedOrderRow[]>(() => mapFallbackOrders());
   const [loading, setLoading] = useState(false);
+  const [companyProfile, setCompanyProfile] = useState<CompanyInvoiceProfile>({
+    brandName: site.name,
+    tagline: site.description,
+    address: "Flagship Showroom, Mahatma Gandhi Marg, Hazratganj, Lucknow, Uttar Pradesh 226001",
+    phone: site.phone,
+    email: site.email,
+    gstin: "09AAACD4120F1Z5",
+    bisRegistration: "HM/C-81904421",
+    stateCode: "09",
+  });
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [showAnalytics, setShowAnalytics] = useState(true);
 
@@ -291,6 +353,29 @@ export function OrdersManager() {
   }, [auth]);
 
   useEffect(() => {
+    let active = true;
+    settingsApi
+      .get()
+      .then((res) => {
+        if (!active || !res) return;
+        setCompanyProfile((prev) => ({
+          brandName: String(res.brandName || prev.brandName),
+          tagline: String(res.tagline || prev.tagline),
+          address: String(res.address || prev.address),
+          phone: String(res.phone || prev.phone),
+          email: String(res.email || prev.email),
+          gstin: String(res.gstin || prev.gstin),
+          bisRegistration: String(res.bisRegistration || prev.bisRegistration),
+          stateCode: String(res.stateCode || prev.stateCode),
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!auth) return;
     let active = true;
     ordersApi
@@ -311,6 +396,29 @@ export function OrdersManager() {
       active = false;
     };
   }, [auth]);
+
+  useEffect(() => {
+    let active = true;
+    settingsApi
+      .get()
+      .then((res) => {
+        if (!active || !res) return;
+        setCompanyProfile((prev) => ({
+          brandName: String(res.brandName || prev.brandName),
+          tagline: String(res.tagline || prev.tagline),
+          address: String(res.address || prev.address),
+          phone: String(res.phone || prev.phone),
+          email: String(res.email || prev.email),
+          gstin: String(res.gstin || prev.gstin),
+          bisRegistration: String(res.bisRegistration || prev.bisRegistration),
+          stateCode: String(res.stateCode || prev.stateCode),
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!auth) return;
@@ -530,19 +638,31 @@ export function OrdersManager() {
 
   const monthlyChartData = useMemo(() => {
     if (!auth) {
-      return fallbackMonthly.map((m) => ({ label: m.label, value: m.orders }));
+      return fallbackMonthly.slice(-6).map((m) => ({ label: m.label, value: m.orders }));
     }
-    const map = new Map<string, number>();
+    const countsByMonth = new Map<string, number>();
+    let latestYm = "";
     for (const o of orders) {
       if (o.status === "Cancelled" || o.status === "Returned") continue;
       const ym = o.date.slice(0, 7);
-      if (!ym) continue;
-      map.set(ym, (map.get(ym) ?? 0) + 1);
+      if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+      countsByMonth.set(ym, (countsByMonth.get(ym) ?? 0) + 1);
+      if (!latestYm || ym > latestYm) latestYm = ym;
     }
-    return [...map.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-12)
-      .map(([ym, value]) => ({ label: ym, value }));
+
+    const now = new Date();
+    const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const anchorYm = latestYm && latestYm > currentYm ? latestYm : currentYm;
+    const [anchorYear, anchorMonth] = anchorYm.split("-").map(Number);
+
+    const points: { label: string; value: number }[] = [];
+    for (let offset = 5; offset >= 0; offset--) {
+      const dt = new Date(anchorYear, anchorMonth - 1 - offset, 1);
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+      const label = dt.toLocaleString("en-IN", { month: "short", year: "numeric" });
+      points.push({ label, value: countsByMonth.get(key) ?? 0 });
+    }
+    return points;
   }, [auth, orders]);
 
   const filteredOrders = useMemo(() => {
@@ -666,93 +786,177 @@ export function OrdersManager() {
   };
 
   const printOrderInvoice = (order: ManagedOrderRow) => {
-    const win = window.open("", "_blank", "width=840,height=920");
+    const win = window.open("", "_blank", "width=920,height=980");
     if (!win) return;
+
+    const origin = window.location.origin;
+    const logoUrl = `${origin}/Dhammawat_jewellers_logo.jpeg`;
+    const totalNetWeight = order.lines.reduce((s, l) => s + (l.netWeight || 0) * l.quantity, 0);
+    const totalQty = order.lines.reduce((s, l) => s + l.quantity, 0);
+    const cgst = Math.round(order.gstTotal / 2);
+    const sgst = order.gstTotal - cgst;
 
     const lineRows = order.lines
       .map(
-        (l) => `
+        (l, idx) => `
         <tr>
-          <td><strong>${l.name}</strong><br/><small>SKU: ${l.sku} · ${l.purity} ${l.metalType}</small></td>
-          <td style="text-align:right">${l.netWeight > 0 ? `${l.netWeight}g` : "—"}</td>
-          <td style="text-align:center">${l.quantity}</td>
+          <td style="text-align:center;color:#6A5F51">${idx + 1}</td>
+          <td>
+            <div style="font-weight:600;color:#0A0A0A">${escapeHtml(l.name)}</div>
+            <div style="font-size:11px;color:#6A5F51;margin-top:2px">SKU: ${escapeHtml(l.sku)} · ${escapeHtml(l.purity)} ${escapeHtml(l.metalType)}</div>
+          </td>
+          <td style="text-align:center;font-family:monospace;font-size:11px;color:#6A5F51">7113</td>
+          <td style="text-align:right">${l.netWeight > 0 ? `${l.netWeight.toFixed(3).replace(/\.?0+$/, "")} g` : "—"}</td>
+          <td style="text-align:center;font-weight:600">${l.quantity}</td>
           <td style="text-align:right">${formatPrice(l.metalValue)}</td>
           <td style="text-align:right">${formatPrice(l.makingCharges)}</td>
           <td style="text-align:right">${formatPrice(l.stoneCharges)}</td>
           <td style="text-align:right">${formatPrice(l.gst)}</td>
-          <td style="text-align:right"><strong>${formatPrice(l.lineTotal)}</strong></td>
+          <td style="text-align:right;font-weight:700;color:#0A0A0A">${formatPrice(l.lineTotal)}</td>
         </tr>`,
       )
       .join("");
 
     win.document.write(`<!doctype html>
-<html>
+<html lang="en">
 <head>
-  <title>Tax Invoice ${order.invoiceNumber}</title>
+  <meta charset="utf-8" />
+  <title>Tax Invoice ${escapeHtml(order.invoiceNumber)} — ${escapeHtml(companyProfile.brandName)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111; margin: 28px; font-size: 13px; }
-    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #d4af37; padding-bottom: 14px; margin-bottom: 18px; }
-    h1 { margin: 0; font-size: 20px; letter-spacing: 0.04em; }
-    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; background: #faf7f0; padding: 12px 14px; border: 1px solid #e6dfcf; border-radius: 8px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { border-bottom: 1px solid #e6dfcf; padding: 8px 6px; text-align: left; font-size: 12px; }
-    th { background: #f7f4ec; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; }
-    .totals { margin-top: 16px; margin-left: auto; width: 290px; }
-    .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
-    .grand { border-top: 2px solid #111; margin-top: 6px; padding-top: 8px !important; font-size: 15px; font-weight: 700; }
-    .footer { margin-top: 28px; font-size: 11px; color: #666; text-align: center; border-top: 1px dashed #ccc; padding-top: 12px; }
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0A0A0A; margin: 0; padding: 24px; background: #fff; font-size: 12.5px; line-height: 1.5; }
+    .sheet { max-width: 820px; margin: 0 auto; border: 1px solid #E5DEC9; border-radius: 12px; overflow: hidden; }
+    .topbar { height: 5px; background: linear-gradient(90deg, #0A0A0A 0%, #D4AF37 50%, #0A0A0A 100%); }
+    .content { padding: 24px 28px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; border-bottom: 1.5px solid #E5DEC9; padding-bottom: 18px; }
+    .brand-wrap { display: flex; align-items: flex-start; gap: 14px; }
+    .brand-logo { width: 68px; height: 68px; object-fit: contain; border: 1px solid #E5DEC9; border-radius: 10px; background: #fff; padding: 4px; }
+    .brand-name { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #0A0A0A; }
+    .brand-sub { font-size: 11px; color: #7F5416; font-weight: 600; margin-top: 2px; }
+    .brand-meta { font-size: 11px; color: #5C5245; margin-top: 4px; max-width: 390px; }
+    .inv-box { text-align: right; min-width: 215px; }
+    .inv-pill { display: inline-block; background: #0A0A0A; color: #D4AF37; padding: 4px 12px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+    .inv-num { margin-top: 8px; font-family: monospace; font-size: 15px; font-weight: 700; color: #0A0A0A; }
+    .inv-meta { font-size: 11.5px; color: #5C5245; margin-top: 2px; }
+    .meta-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; margin: 18px 0; }
+    .meta-card { background: #FCFBF7; border: 1px solid #E6DFCF; border-radius: 10px; padding: 12px 14px; }
+    .meta-title { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #7F5416; margin-bottom: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; border: 1px solid #E6DFCF; }
+    th, td { border-bottom: 1px solid #EFE9DA; padding: 9px 8px; text-align: left; font-size: 11.5px; vertical-align: top; }
+    th { background: #F7F4EC; color: #5C5245; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border-bottom: 1.5px solid #D4AF37; }
+    .bottom-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; margin-top: 18px; align-items: start; }
+    .words-box { background: #FCFBF7; border: 1px solid #E6DFCF; border-radius: 10px; padding: 12px 14px; font-size: 11.5px; }
+    .totals-box { border: 1px solid #E6DFCF; border-radius: 10px; overflow: hidden; }
+    .totals-row { display: flex; justify-content: space-between; padding: 7px 14px; font-size: 12px; border-bottom: 1px solid #EFE9DA; }
+    .totals-grand { display: flex; justify-content: space-between; padding: 11px 14px; background: #0A0A0A; color: #F7F4EC; font-size: 14px; font-weight: 700; }
+    .totals-grand span:last-child { color: #D4AF37; }
+    .signatures { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 30px; padding-top: 18px; border-top: 1px dashed #D8CEB8; font-size: 11px; color: #5C5245; }
+    .sign-line { width: 190px; border-top: 1px solid #998E7D; padding-top: 6px; text-align: center; }
+    .footer-note { margin-top: 14px; text-align: center; font-size: 10.5px; color: #786D5E; }
+    @media print {
+      body { padding: 0; }
+      .sheet { border: none; border-radius: 0; }
+    }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <h1>DHAMMAWAT JEWELLERS</h1>
-      <div>BIS Hallmarked Gold &amp; Certified Diamond Jewellery · Tax Invoice</div>
-    </div>
-    <div style="text-align:right">
-      <div><strong>Invoice #:</strong> ${order.invoiceNumber}</div>
-      <div><strong>Date:</strong> ${order.date}</div>
-      <div><strong>Status:</strong> ${order.status} · ${order.paymentStatus}</div>
+  <div class="sheet">
+    <div class="topbar"></div>
+    <div class="content">
+      <div class="header">
+        <div class="brand-wrap">
+          <img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(companyProfile.brandName)}" class="brand-logo" />
+          <div>
+            <h1 class="brand-name">${escapeHtml(companyProfile.brandName)}</h1>
+            <div class="brand-sub">BIS Hallmarked Gold &amp; Certified Diamond Jewellery</div>
+            <div class="brand-meta">
+              ${escapeHtml(companyProfile.address)}<br/>
+              Phone: ${escapeHtml(companyProfile.phone)} · Email: ${escapeHtml(companyProfile.email)}<br/>
+              <strong>GSTIN:</strong> ${escapeHtml(companyProfile.gstin)} (State Code: ${escapeHtml(companyProfile.stateCode)}) · <strong>BIS Reg:</strong> ${escapeHtml(companyProfile.bisRegistration)}
+            </div>
+          </div>
+        </div>
+        <div class="inv-box">
+          <span class="inv-pill">Tax Invoice</span>
+          <div class="inv-num">${escapeHtml(order.invoiceNumber)}</div>
+          <div class="inv-meta"><strong>Date:</strong> ${escapeHtml(order.date)}</div>
+          <div class="inv-meta"><strong>Channel:</strong> ${escapeHtml(order.channel.toUpperCase())}</div>
+          <div class="inv-meta"><strong>Status:</strong> ${escapeHtml(order.status)} · ${escapeHtml(order.paymentStatus)}</div>
+        </div>
+      </div>
+
+      <div class="meta-grid">
+        <div class="meta-card">
+          <div class="meta-title">Billed &amp; Shipped To</div>
+          <div style="font-weight:700;font-size:13px">${escapeHtml(order.customerName)}</div>
+          ${order.customerPhone ? `<div>Phone: ${escapeHtml(order.customerPhone)}</div>` : ""}
+          ${order.customerEmail ? `<div>Email: ${escapeHtml(order.customerEmail)}</div>` : ""}
+          <div style="margin-top:3px;color:#4B4236">${escapeHtml(order.shippingAddress || order.customerCity)}</div>
+        </div>
+        <div class="meta-card">
+          <div class="meta-title">Payment &amp; Order Summary</div>
+          <div><strong>Payment Method:</strong> ${escapeHtml(order.paymentMethod)}</div>
+          <div><strong>Payment Status:</strong> ${escapeHtml(order.paymentStatus)}</div>
+          ${order.razorpayOrderId ? `<div><strong>Razorpay Order:</strong> <span style="font-family:monospace">${escapeHtml(order.razorpayOrderId)}</span></div>` : ""}
+          ${order.razorpayPaymentId ? `<div><strong>Razorpay Txn:</strong> <span style="font-family:monospace">${escapeHtml(order.razorpayPaymentId)}</span></div>` : ""}
+          ${order.branchName ? `<div><strong>Fulfilment Branch:</strong> ${escapeHtml(order.branchName)}${order.warehouseName ? ` (${escapeHtml(order.warehouseName)})` : ""}</div>` : ""}
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="text-align:center;width:32px">#</th>
+            <th>Jewellery Item &amp; Purity</th>
+            <th style="text-align:center">HSN</th>
+            <th style="text-align:right">Net Wt</th>
+            <th style="text-align:center">Qty</th>
+            <th style="text-align:right">Metal</th>
+            <th style="text-align:right">Making</th>
+            <th style="text-align:right">Stones</th>
+            <th style="text-align:right">GST</th>
+            <th style="text-align:right">Total</th>
+          </tr>
+        </thead>
+        <tbody>${lineRows}</tbody>
+      </table>
+
+      <div class="bottom-grid">
+        <div class="words-box">
+          <div class="meta-title">Amount Chargeable (In Words)</div>
+          <div style="font-weight:700;color:#0A0A0A">${escapeHtml(inrAmountInWords(order.grandTotal))}</div>
+          <div style="margin-top:10px;padding-top:8px;border-top:1px solid #EFE9DA;font-size:11px;color:#5C5245">
+            <strong>Purity &amp; Exchange Declaration:</strong><br/>
+            All gold articles carry verified BIS Hallmark purity marks. Total Qty: ${totalQty} pc(s) · Net Weight: ${totalNetWeight.toFixed(3).replace(/\.?0+$/, "")} g. Subject to Lucknow jurisdiction.
+          </div>
+        </div>
+        <div class="totals-box">
+          <div class="totals-row"><span>Taxable Value</span><span>${formatPrice(order.subtotal)}</span></div>
+          <div class="totals-row"><span>CGST (1.5%)</span><span>${formatPrice(cgst)}</span></div>
+          <div class="totals-row"><span>SGST (1.5%)</span><span>${formatPrice(sgst)}</span></div>
+          <div class="totals-grand"><span>Grand Total</span><span>${formatPrice(order.grandTotal)}</span></div>
+        </div>
+      </div>
+
+      <div class="signatures">
+        <div class="sign-line">Customer Signature</div>
+        <div style="text-align:right">
+          <div style="font-weight:700;color:#0A0A0A;margin-bottom:26px">For ${escapeHtml(companyProfile.brandName)}</div>
+          <div class="sign-line" style="margin-left:auto">Authorised Signatory</div>
+        </div>
+      </div>
+
+      <div class="footer-note">
+        This is a computer-generated GST Tax Invoice from ${escapeHtml(companyProfile.brandName)} · Thank you for choosing craftsmanship that endures.
+      </div>
     </div>
   </div>
-  <div class="meta">
-    <div>
-      <strong>Billed / Shipped To:</strong><br/>
-      ${order.customerName}<br/>
-      ${order.customerPhone ? `Phone: ${order.customerPhone}<br/>` : ""}
-      ${order.customerEmail ? `Email: ${order.customerEmail}<br/>` : ""}
-      ${order.shippingAddress || order.customerCity}
-    </div>
-    <div>
-      <strong>Payment Details:</strong><br/>
-      Method: ${order.paymentMethod}<br/>
-      Payment Status: ${order.paymentStatus}<br/>
-      ${order.razorpayPaymentId ? `Razorpay ID: ${order.razorpayPaymentId}<br/>` : ""}
-      ${order.branchName ? `Branch: ${order.branchName}` : ""}
-    </div>
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>Jewellery Item</th>
-        <th style="text-align:right">Net Wt</th>
-        <th style="text-align:center">Qty</th>
-        <th style="text-align:right">Metal</th>
-        <th style="text-align:right">Making</th>
-        <th style="text-align:right">Stones</th>
-        <th style="text-align:right">GST</th>
-        <th style="text-align:right">Total</th>
-      </tr>
-    </thead>
-    <tbody>${lineRows}</tbody>
-  </table>
-  <div class="totals">
-    <div><span>Taxable Subtotal</span><span>${formatPrice(order.subtotal)}</span></div>
-    <div><span>GST Total</span><span>${formatPrice(order.gstTotal)}</span></div>
-    <div class="grand"><span>Grand Total</span><span>${formatPrice(order.grandTotal)}</span></div>
-  </div>
-  <div class="footer">Thank you for shopping with Dhammawat Jewellers · System-generated GST Tax Invoice</div>
-  <script>window.onload = function(){ window.print(); };</script>
+  <script>
+    window.addEventListener("load", function () {
+      setTimeout(function () { window.print(); }, 250);
+    });
+  </script>
 </body>
 </html>`);
     win.document.close();
@@ -1193,7 +1397,45 @@ export function OrdersManager() {
             onClick={(e) => e.stopPropagation()}
             className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#D4AF37]/40 bg-white p-5 shadow-2xl"
           >
-            {/* Header */}
+            {/* Brand Letterhead + Header */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5DEC9] bg-[#FCFBF7] p-3.5">
+              <div className="flex items-center gap-3">
+                <Image
+                  src={logo}
+                  alt={companyProfile.brandName}
+                  width={48}
+                  height={48}
+                  className="h-12 w-12 shrink-0 rounded-lg border border-[#E5DEC9] bg-white object-contain p-0.5"
+                />
+                <div>
+                  <p className="text-sm font-bold tracking-wide text-[#0A0A0A] uppercase">
+                    {companyProfile.brandName}
+                  </p>
+                  <p className="text-[11px] text-[#7F5416]">
+                    GSTIN: {companyProfile.gstin} · BIS Reg: {companyProfile.bisRegistration}
+                  </p>
+                  <p className="text-[10px] text-muted">{companyProfile.address}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => printOrderInvoice(selectedOrder)}
+                  className="rounded-xl bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-black"
+                >
+                  Print Tax Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(null)}
+                  className="rounded-xl border border-[#E5DEC9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#6A5F51] hover:text-[#0A0A0A]"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Order Invoice Identity */}
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFE9DA] pb-3.5">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1218,22 +1460,6 @@ export function OrdersManager() {
                   {selectedOrder.branchName ? ` · Branch: ${selectedOrder.branchName}` : ""}
                   {selectedOrder.warehouseName ? ` · Vault: ${selectedOrder.warehouseName}` : ""}
                 </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => printOrderInvoice(selectedOrder)}
-                  className="rounded-xl border border-[#D4AF37]/60 bg-[#FAF7F0] px-3 py-1.5 text-xs font-semibold text-[#7F5416] hover:bg-[#D4AF37]/20"
-                >
-                  Print Tax Invoice
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedOrder(null)}
-                  className="rounded-xl border border-[#E5DEC9] px-2.5 py-1.5 text-xs font-semibold text-[#6A5F51] hover:text-[#0A0A0A]"
-                >
-                  ✕
-                </button>
               </div>
             </div>
 
