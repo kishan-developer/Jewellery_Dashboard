@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import { branchesApi, inventoryApi, useAuthSession } from "@/lib/apiClient";
-import { branchesData, stockMovements, stockRecords, stockTransfers } from "@/lib/dashboardData";
 import { formatCompact, formatPrice } from "@/lib/format";
 
 type StockRow = {
@@ -21,43 +20,40 @@ type StockRow = {
   unitPrice: number;
 };
 
-const fallbackStock: StockRow[] = stockRecords.map((r) => ({ id: r.sku, ...r }));
-
 function mapApiStock(item: Record<string, unknown>): StockRow {
   const product = (item.product as Record<string, unknown> | null) ?? {};
   const warehouse = (item.warehouse as Record<string, unknown> | null) ?? {};
   const branch = (warehouse.branch as Record<string, unknown> | null) ?? {};
+  const priceObj = product.price && typeof product.price === "object" ? (product.price as Record<string, unknown>) : null;
   return {
     id: String(item._id ?? product.sku ?? Math.random()),
     productId: product._id ? String(product._id) : undefined,
     warehouseId: warehouse._id ? String(warehouse._id) : undefined,
     sku: String(product.sku ?? item.sku ?? "SKU"),
     productName: String(product.name ?? "Jewellery Item"),
-    metal: `${product.purity ?? "22K"} ${product.metal ?? "Gold"}`,
-    netWeightGrams: Number(product.netWeightGrams ?? 5),
+    metal: `${product.purity ?? "22K"} ${product.metalType ?? product.metal ?? "Gold"}`,
+    netWeightGrams: Number(product.netWeight ?? product.netWeightGrams ?? 0),
     branch: String(branch.name ?? "Main Branch"),
     warehouse: String(warehouse.name ?? "Main Vault"),
     quantity: Number(item.quantity ?? 0),
-    reorderLevel: Number(item.reorderLevel ?? 3),
-    unitPrice: Number(product.price ?? 0),
+    reorderLevel: Number(product.reorderLevel ?? item.reorderLevel ?? 3),
+    unitPrice: Number(priceObj?.total ?? product.sellingPrice ?? product.price ?? 0),
   };
 }
 
 export function StockOverviewView({ title = "Stock Overview" }: { title?: string }) {
   const auth = useAuthSession();
   const [branch, setBranch] = useState("All");
-  const [rows, setRows] = useState<StockRow[]>(fallbackStock);
-  const [branchNames, setBranchNames] = useState<string[]>(branchesData.map((b) => b.name));
+  const [rows, setRows] = useState<StockRow[]>([]);
+  const [branchNames, setBranchNames] = useState<string[]>([]);
 
   useEffect(() => {
     if (!auth) return;
     Promise.all([inventoryApi.listStock("?limit=100"), branchesApi.list()])
       .then(([stockRes, brRes]) => {
-        if (Array.isArray(stockRes.items) && stockRes.items.length > 0) {
-          setRows(stockRes.items.map(mapApiStock));
-        }
+        setRows(Array.isArray(stockRes.items) ? stockRes.items.map(mapApiStock) : []);
         const brList = (brRes.items ?? brRes.data ?? []) as Record<string, unknown>[];
-        if (brList.length > 0) setBranchNames(brList.map((b) => String(b.name)));
+        setBranchNames(brList.map((b) => String(b.name)));
       })
       .catch(() => {});
   }, [auth]);
@@ -141,11 +137,23 @@ export function StockOverviewView({ title = "Stock Overview" }: { title?: string
   );
 }
 
+type StockMovementRow = {
+  id: string;
+  date: string;
+  sku: string;
+  item: string;
+  type: string;
+  qty: number;
+  branch: string;
+  actor: string;
+  note: string;
+};
+
 export function StockInOutView() {
   const auth = useAuthSession();
-  const [ledger, setLedger] = useState(stockMovements);
-  const [stockList, setStockList] = useState<StockRow[]>(fallbackStock);
-  const [sku, setSku] = useState(fallbackStock[0].sku);
+  const [ledger, setLedger] = useState<StockMovementRow[]>([]);
+  const [stockList, setStockList] = useState<StockRow[]>([]);
+  const [sku, setSku] = useState("");
   const [type, setType] = useState<"Stock In" | "Stock Out">("Stock In");
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
@@ -314,14 +322,33 @@ export function StockInOutView() {
 }
 
 export function StockTransfersView() {
-  const [transfers, setTransfers] = useState(stockTransfers);
-  const [from, setFrom] = useState(branchesData[2].name);
-  const [to, setTo] = useState(branchesData[0].name);
+  const auth = useAuthSession();
+  const [branchNames, setBranchNames] = useState<string[]>([]);
+  const [transfers, setTransfers] = useState<
+    { id: string; date: string; from: string; to: string; items: number; weightGrams: number; status: string; initiatedBy: string }[]
+  >([]);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [items, setItems] = useState(3);
+
+  useEffect(() => {
+    if (!auth) return;
+    branchesApi
+      .list()
+      .then((res) => {
+        const list = ((res.items ?? res.data ?? []) as Record<string, unknown>[])
+          .map((b) => String(b.name ?? ""))
+          .filter(Boolean);
+        setBranchNames(list);
+        if (list[0]) setFrom((prev) => prev || list[0]);
+        if (list[1] ?? list[0]) setTo((prev) => prev || list[1] || list[0]);
+      })
+      .catch(() => {});
+  }, [auth]);
 
   const createTransfer = (e: React.FormEvent) => {
     e.preventDefault();
-    if (from === to) return;
+    if (!from || !to || from === to) return;
     setTransfers((prev) => [
       {
         id: `TRF-${205 + prev.length}`,
@@ -331,7 +358,7 @@ export function StockTransfersView() {
         items,
         weightGrams: Number((items * 7.8).toFixed(1)),
         status: "In Transit",
-        initiatedBy: "Kishan Dhammawat",
+        initiatedBy: auth?.user.name ?? "Staff",
       },
       ...prev,
     ]);
@@ -339,22 +366,30 @@ export function StockTransfersView() {
 
   return (
     <>
-      <PageHeader title="Stock Transfers" subtitle="Insured inter-branch bullion and ornament transfers across Lucknow" />
+      <PageHeader title="Stock Transfers" subtitle="Insured inter-branch bullion and ornament transfers" />
 
       <form onSubmit={createTransfer} className="card mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <select value={from} onChange={(e) => setFrom(e.target.value)} className="h-10 rounded-xl border border-line bg-white px-3 text-sm">
-          {branchesData.map((b) => (
-            <option key={b.id} value={b.name}>
-              From: {b.name}
-            </option>
-          ))}
+          {branchNames.length === 0 ? (
+            <option value="">No branches configured</option>
+          ) : (
+            branchNames.map((name) => (
+              <option key={name} value={name}>
+                From: {name}
+              </option>
+            ))
+          )}
         </select>
         <select value={to} onChange={(e) => setTo(e.target.value)} className="h-10 rounded-xl border border-line bg-white px-3 text-sm">
-          {branchesData.map((b) => (
-            <option key={b.id} value={b.name}>
-              To: {b.name}
-            </option>
-          ))}
+          {branchNames.length === 0 ? (
+            <option value="">No branches configured</option>
+          ) : (
+            branchNames.map((name) => (
+              <option key={name} value={name}>
+                To: {name}
+              </option>
+            ))
+          )}
         </select>
         <input
           type="number"
@@ -421,7 +456,7 @@ export function StockTransfersView() {
 
 export function LowStockAlertsView() {
   const auth = useAuthSession();
-  const [lowItems, setLowItems] = useState<StockRow[]>(() => fallbackStock.filter((i) => i.quantity <= i.reorderLevel));
+  const [lowItems, setLowItems] = useState<StockRow[]>([]);
   const [restocked, setRestocked] = useState<string[]>([]);
 
   useEffect(() => {
@@ -429,7 +464,7 @@ export function LowStockAlertsView() {
     inventoryApi
       .listStock("?lowStockOnly=true&limit=100")
       .then((res) => {
-        if (res.items?.length) setLowItems(res.items.map(mapApiStock));
+        setLowItems(Array.isArray(res.items) ? res.items.map(mapApiStock) : []);
       })
       .catch(() => {});
   }, [auth]);
@@ -498,12 +533,11 @@ export function LowStockAlertsView() {
 
 export function StockAdjustmentView() {
   const auth = useAuthSession();
-  const [entries, setEntries] = useState([
-    { id: "ADJ-92", date: "2026-11-30", sku: "DJ-BRA-110", item: "Eterna Gold Link Bracelet", delta: -1, reason: "Sent to workshop for clasp polish", actor: "Shweta Pandey" },
-    { id: "ADJ-91", date: "2026-11-26", sku: "DJ-RIN-102", item: "Luna Braided Gold Ring", delta: 1, reason: "Reconciled after Gomti Nagar trunk show", actor: "Neha Srivastava" },
-  ]);
-  const [stockList, setStockList] = useState<StockRow[]>(fallbackStock);
-  const [sku, setSku] = useState(fallbackStock[0].sku);
+  const [entries, setEntries] = useState<
+    { id: string; date: string; sku: string; item: string; delta: number; reason: string; actor: string }[]
+  >([]);
+  const [stockList, setStockList] = useState<StockRow[]>([]);
+  const [sku, setSku] = useState("");
   const [delta, setDelta] = useState(-1);
   const [reason, setReason] = useState("");
 
@@ -615,10 +649,8 @@ export function StockAdjustmentView() {
 
 export function PhysicalStockAuditView() {
   const auth = useAuthSession();
-  const sample = stockRecords.slice(0, 8);
-  const [counts, setCounts] = useState<Record<string, number>>(
-    Object.fromEntries(sample.map((r) => [r.sku, r.quantity])),
-  );
+  const [sample, setSample] = useState<StockRow[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [pastAudits, setPastAudits] = useState<
     { id: string; date: string; matchedCount: number; discrepancyCount: number; auditedByName: string }[]
   >([]);
@@ -626,22 +658,25 @@ export function PhysicalStockAuditView() {
 
   useEffect(() => {
     if (!auth) return;
-    inventoryApi
-      .listAudits()
-      .then((res) => {
-        if (res.items?.length) {
-          setPastAudits(
-            res.items.map((a) => ({
-              id: String(a.auditCode ?? a._id),
-              date: String(a.createdAt ?? "").slice(0, 10),
-              matchedCount: Number(a.matchedCount ?? 0),
-              discrepancyCount: Number(a.discrepancyCount ?? 0),
-              auditedByName: String(a.auditedByName ?? "Staff"),
-            })),
-          );
-        }
-      })
-      .catch(() => {});
+    Promise.all([
+      inventoryApi.listStock("?limit=50").catch(() => ({ items: [] as Record<string, unknown>[] })),
+      inventoryApi.listAudits().catch(() => ({ items: [] as Record<string, unknown>[] })),
+    ]).then(([sRes, aRes]) => {
+      const mappedStock = Array.isArray(sRes.items) ? sRes.items.map(mapApiStock) : [];
+      setSample(mappedStock);
+      setCounts(Object.fromEntries(mappedStock.map((r) => [r.sku, r.quantity])));
+      if (aRes.items?.length) {
+        setPastAudits(
+          aRes.items.map((a) => ({
+            id: String(a.auditCode ?? a._id),
+            date: String(a.createdAt ?? "").slice(0, 10),
+            matchedCount: Number(a.matchedCount ?? 0),
+            discrepancyCount: Number(a.discrepancyCount ?? 0),
+            auditedByName: String(a.auditedByName ?? "Staff"),
+          })),
+        );
+      }
+    });
   }, [auth]);
 
   const discrepancies = sample.filter((r) => (counts[r.sku] ?? r.quantity) !== r.quantity).length;
@@ -773,10 +808,9 @@ export function PhysicalStockAuditView() {
 
 export function DamagedJewelleryView() {
   const auth = useAuthSession();
-  const [rows, setRows] = useState([
-    { _id: "", id: "DMG-14", sku: "DJ-EAR-109", item: "Noor Gold Jhumka Earrings", weight: "7.6 g", issue: "Bent push-back post during display", action: "Workshop Re-solder", status: "In Workshop" },
-    { _id: "", id: "DMG-13", sku: "DJ-RIN-103", item: "Rosa Filigree Gold Ring", weight: "6.1 g", issue: "Surface scratch on shank", action: "Buff & Hallmarked Polish", status: "Restored" },
-  ]);
+  const [rows, setRows] = useState<
+    { _id: string; id: string; sku: string; item: string; weight: string; issue: string; action: string; status: string }[]
+  >([]);
   const [item, setItem] = useState("");
   const [weight, setWeight] = useState("5.0");
   const [issue, setIssue] = useState("");
@@ -920,10 +954,9 @@ export function DamagedJewelleryView() {
 
 export function StockRequestsView() {
   const auth = useAuthSession();
-  const [requests, setRequests] = useState([
-    { _id: "", id: "REQ-301", branch: "Gomti Nagar Showroom", item: "Heirloom Gold Bead Necklace", qty: 2, requestedBy: "Neha Srivastava", status: "Pending" },
-    { _id: "", id: "REQ-300", branch: "Hazratganj Flagship", item: "Stella Gold Ball Studs", qty: 6, requestedBy: "Rajesh Verma", status: "Approved" },
-  ]);
+  const [requests, setRequests] = useState<
+    { _id: string; id: string; branch: string; item: string; qty: number; requestedBy: string; status: string }[]
+  >([]);
   const [itemName, setItemName] = useState("");
   const [qty, setQty] = useState(2);
 

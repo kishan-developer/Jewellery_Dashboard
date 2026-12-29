@@ -11,7 +11,7 @@ import {
   productsApi,
   useAuthSession,
 } from "@/lib/apiClient";
-import { monthly as fallbackMonthly, orders as fallbackOrders, type OrderStatus } from "@/lib/analytics";
+import type { OrderStatus } from "@/lib/analytics";
 import { formatDate, formatNumber, formatPercent, formatPrice } from "@/lib/format";
 import { useStoreSettings } from "@/lib/useStoreSettings";
 import logo from "../../public/Dhammawat_jewellers_logo.jpeg";
@@ -174,56 +174,6 @@ function mapApiOrder(raw: Record<string, unknown>): ManagedOrderRow {
   };
 }
 
-function mapFallbackOrders(): ManagedOrderRow[] {
-  return fallbackOrders.map((o, idx) => {
-    const method = PAYMENT_METHODS[idx % PAYMENT_METHODS.length];
-    const pStatus: PaymentStatus =
-      o.status === "Cancelled" || o.status === "Returned" ? "Refunded" : "Paid";
-    const gstTotal = Math.round((o.total * 3) / 103);
-    const subtotal = o.total - gstTotal;
-    return {
-      _id: o.id,
-      invoiceNumber: o.id,
-      createdAt: `${o.date}T11:30:00.000Z`,
-      date: o.date,
-      channel: "online",
-      status: o.status,
-      paymentMethod: method,
-      paymentStatus: pStatus,
-      customerName: o.customer.name,
-      customerCity: o.customer.city,
-      shippingAddress: `${o.customer.city}, India`,
-      lines: o.lines.map((l) => {
-        const lineTotal = l.product.price * l.quantity;
-        const gst = Math.round((lineTotal * 3) / 103);
-        const taxable = lineTotal - gst;
-        return {
-          productId: l.product.id,
-          name: l.product.name,
-          sku: l.product.sku || l.product.id.toUpperCase(),
-          metalType: "gold",
-          purity: l.product.metal || "22K",
-          netWeight: l.product.weightGrams ?? 5.2,
-          quantity: l.quantity,
-          ratePerGram: 0,
-          metalValue: Math.round(taxable * 0.85),
-          makingCharges: Math.round(taxable * 0.15),
-          stoneCharges: l.product.stoneCharges ?? 0,
-          taxableAmount: taxable,
-          gstRate: 3,
-          gst,
-          unitTotal: l.product.price,
-          lineTotal,
-        };
-      }),
-      subtotal,
-      gstTotal,
-      grandTotal: o.total,
-      isDatabaseBacked: false,
-    };
-  });
-}
-
 function escapeCsvCell(val: string | number | undefined): string {
   const s = String(val ?? "");
   return `"${s.replace(/"/g, '""')}"`;
@@ -269,7 +219,7 @@ function inrAmountInWords(amount: number): string {
 export function OrdersManager() {
   const auth = useAuthSession();
 
-  const [orders, setOrders] = useState<ManagedOrderRow[]>(() => mapFallbackOrders());
+  const [orders, setOrders] = useState<ManagedOrderRow[]>([]);
   const [loading, setLoading] = useState(false);
   const companyProfile = useStoreSettings();
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -312,10 +262,7 @@ export function OrdersManager() {
   const [creatingOrder, setCreatingOrder] = useState(false);
 
   const loadOrders = useCallback(async () => {
-    if (!auth) {
-      setOrders(mapFallbackOrders());
-      return;
-    }
+    if (!auth) return;
     setLoading(true);
     try {
       const res = await ordersApi.list("?limit=100");
@@ -570,9 +517,6 @@ export function OrdersManager() {
   );
 
   const monthlyChartData = useMemo(() => {
-    if (!auth) {
-      return fallbackMonthly.slice(-6).map((m) => ({ label: m.label, value: m.orders }));
-    }
     const countsByMonth = new Map<string, number>();
     let latestYm = "";
     for (const o of orders) {
@@ -596,7 +540,7 @@ export function OrdersManager() {
       points.push({ label, value: countsByMonth.get(key) ?? 0 });
     }
     return points;
-  }, [auth, orders]);
+  }, [orders]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

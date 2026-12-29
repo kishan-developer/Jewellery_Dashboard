@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { AreaChart, BarList, ColumnChart } from "@/components/charts";
 import { ProductImagesEditor } from "@/components/product-builder/ProductImagesEditor";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import { categorySales, monthly, totals } from "@/lib/analytics";
 import {
+  analyticsApi,
   financeApi,
+  inventoryApi,
   isAuthenticated,
   metalRatesApi,
   paymentsApi,
@@ -15,7 +16,6 @@ import {
   uploadsApi,
   useAuthSession,
 } from "@/lib/apiClient";
-import { bankAccountsData, stockRecords, transactionsData } from "@/lib/dashboardData";
 import { formatCompact, formatNumber, formatPrice } from "@/lib/format";
 import { previewRepricedProduct, repriceAllManagedProducts, useManagedProducts } from "@/lib/productStore";
 import initialGoldRates from "@store/data/gold-rates.json";
@@ -59,22 +59,13 @@ function inferMethodFromText(channel: string): LedgerPaymentMethod {
   return "Bank";
 }
 
-const initialSeedTransactions: LedgerRow[] = transactionsData.map((t) => ({
-  ...t,
-  paymentMethod: inferMethodFromText(t.channel),
-  referenceId: t.id,
-  source: "seed",
-  notes: "",
-  isManual: false,
-}));
-
 export function FinanceLedgerView({
   mode,
 }: {
   mode: "transactions" | "payments" | "expenses" | "expense-requests" | "cash-book" | "outstanding";
 }) {
   const auth = useAuthSession();
-  const [ledger, setLedger] = useState<LedgerRow[]>(initialSeedTransactions);
+  const [ledger, setLedger] = useState<LedgerRow[]>([]);
 
   // Legacy add state for cash-book / expenses / expense-requests
   const [party, setParty] = useState("");
@@ -1348,7 +1339,9 @@ export function FinanceLedgerView({
 
 export function BankAccountsView() {
   const auth = useAuthSession();
-  const [accounts, setAccounts] = useState(bankAccountsData);
+  const [accounts, setAccounts] = useState<
+    { id: string; bank: string; account: string; branch: string; type: string; balance: number }[]
+  >([]);
   const [bank, setBank] = useState("");
   const [accountMask, setAccountMask] = useState("");
   const [balance, setBalance] = useState("");
@@ -1358,18 +1351,16 @@ export function BankAccountsView() {
     financeApi
       .listBankAccounts()
       .then((res) => {
-        if (res.items?.length) {
-          setAccounts(
-            res.items.map((b) => ({
-              id: String(b._id ?? ""),
-              bank: String(b.bank ?? ""),
-              account: String(b.accountNumberMasked ?? "•••• 0000"),
-              branch: String(b.branch ?? "Lucknow"),
-              type: String(b.type ?? "Current Account"),
-              balance: Number(b.balance ?? 0),
-            })),
-          );
-        }
+        setAccounts(
+          (res.items ?? []).map((b) => ({
+            id: String(b._id ?? ""),
+            bank: String(b.bank ?? ""),
+            account: String(b.accountNumberMasked ?? "•••• 0000"),
+            branch: String(b.branch ?? "Main"),
+            type: String(b.type ?? "Current Account"),
+            balance: Number(b.balance ?? 0),
+          })),
+        );
       })
       .catch(() => {});
   }, [auth]);
@@ -1385,14 +1376,14 @@ export function BankAccountsView() {
           bank: bank.trim(),
           accountNumberMasked: accountMask.trim(),
           balance: bal,
-          branch: "Lucknow",
+          branch: "Main",
         });
         id = String(res._id ?? id);
       } catch {}
     }
     setAccounts((prev) => [
       ...prev,
-      { id, bank: bank.trim(), account: accountMask.trim(), branch: "Lucknow", type: "Current Account", balance: bal },
+      { id, bank: bank.trim(), account: accountMask.trim(), branch: "Main", type: "Current Account", balance: bal },
     ]);
     setBank("");
     setAccountMask("");
@@ -1402,11 +1393,11 @@ export function BankAccountsView() {
   const totalBalance = accounts.reduce((sum, b) => sum + b.balance, 0);
   return (
     <>
-      <PageHeader title="Bank Accounts" subtitle="Connected Lucknow showroom settlement and bullion accounts" />
+      <PageHeader title="Bank Accounts" subtitle="Connected showroom settlement and bullion accounts" />
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Combined Balance" value={formatCompact(totalBalance)} hint={`across ${accounts.length} active accounts`} />
-        <StatCard label="Primary POS Bank" value={accounts[0]?.bank ?? "ICICI Bank"} hint="instant T+0 settlement" />
-        <StatCard label="Bullion RTGS Bank" value={accounts[1]?.bank ?? "SBI"} hint="Gomti Nagar corporate branch" />
+        <StatCard label="Combined Balance" value={formatCompact(totalBalance)} hint={`across ${accounts.length} active account${accounts.length === 1 ? "" : "s"}`} />
+        <StatCard label="Primary POS Bank" value={accounts[0]?.bank ?? "—"} hint="settlement account" />
+        <StatCard label="Bullion RTGS Bank" value={accounts[1]?.bank ?? "—"} hint="corporate account" />
       </div>
 
       <form onSubmit={addBank} className="card mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1452,15 +1443,13 @@ export function BankAccountsView() {
 
 export function GstReportsView() {
   const auth = useAuthSession();
-  const fallbackTaxable = Math.round(totals.revenue / 1.03);
-  const fallbackGst = totals.revenue - fallbackTaxable;
   const [report, setReport] = useState({
-    taxableTurnover: fallbackTaxable,
-    outputGst: fallbackGst,
-    cgst: Math.round(fallbackGst / 2),
-    sgst: fallbackGst - Math.round(fallbackGst / 2),
-    inputTaxCredit: Math.round(fallbackGst * 0.62),
-    netGstPayable: fallbackGst - Math.round(fallbackGst * 0.62),
+    taxableTurnover: 0,
+    outputGst: 0,
+    cgst: 0,
+    sgst: 0,
+    inputTaxCredit: 0,
+    netGstPayable: 0,
   });
 
   useEffect(() => {
@@ -1468,16 +1457,14 @@ export function GstReportsView() {
     financeApi
       .getGstReport()
       .then((res) => {
-        if (Number(res.taxableTurnover ?? 0) > 0) {
-          setReport({
-            taxableTurnover: Number(res.taxableTurnover),
-            outputGst: Number(res.outputGst),
-            cgst: Number(res.cgst),
-            sgst: Number(res.sgst),
-            inputTaxCredit: Number(res.inputTaxCredit),
-            netGstPayable: Number(res.netGstPayable),
-          });
-        }
+        setReport({
+          taxableTurnover: Number(res.taxableTurnover ?? 0),
+          outputGst: Number(res.outputGst ?? 0),
+          cgst: Number(res.cgst ?? 0),
+          sgst: Number(res.sgst ?? 0),
+          inputTaxCredit: Number(res.inputTaxCredit ?? 0),
+          netGstPayable: Number(res.netGstPayable ?? 0),
+        });
       })
       .catch(() => {});
   }, [auth]);
@@ -1541,47 +1528,56 @@ export function GstReportsView() {
 export function ProfitLossView() {
   const auth = useAuthSession();
   const [pnl, setPnl] = useState({
-    grossRevenue: totals.revenue,
-    grossMargin: Math.round(totals.revenue * 0.19),
-    operatingExpenses: Math.round(totals.revenue * 0.075),
-    netProfit: Math.round(totals.revenue * 0.19) - Math.round(totals.revenue * 0.075),
+    grossRevenue: 0,
+    grossMargin: 0,
+    operatingExpenses: 0,
+    netProfit: 0,
   });
+  const [monthlySeries, setMonthlySeries] = useState<{ label: string; value: number }[]>([]);
+  const [categorySeries, setCategorySeries] = useState<{ label: string; value: number }[]>([]);
 
   useEffect(() => {
     if (!auth) return;
-    financeApi
-      .getPnl()
-      .then((res) => {
-        if ((res.grossRevenue ?? 0) > 0 || (res.operatingExpenses ?? 0) > 0) {
-          setPnl({
-            grossRevenue: res.grossRevenue ?? 0,
-            grossMargin: res.grossMargin ?? 0,
-            operatingExpenses: res.operatingExpenses ?? 0,
-            netProfit: res.netProfit ?? 0,
-          });
-        }
-      })
-      .catch(() => {});
+    Promise.all([
+      financeApi.getPnl().catch(() => null),
+      analyticsApi.overview().catch(() => null),
+    ]).then(([pnlRes, ovRes]) => {
+      if (pnlRes) {
+        setPnl({
+          grossRevenue: Number(pnlRes.grossRevenue ?? 0),
+          grossMargin: Number(pnlRes.grossMargin ?? 0),
+          operatingExpenses: Number(pnlRes.operatingExpenses ?? 0),
+          netProfit: Number(pnlRes.netProfit ?? 0),
+        });
+      }
+      if (ovRes) {
+        const mRaw = Array.isArray((ovRes as Record<string, unknown>).monthly)
+          ? ((ovRes as Record<string, unknown>).monthly as { month: string; revenue: number }[])
+          : [];
+        setMonthlySeries(mRaw.map((m) => ({ label: m.month, value: Math.round(Number(m.revenue ?? 0) * 0.19) })));
+        const cRaw = Array.isArray((ovRes as Record<string, unknown>).byCategory)
+          ? ((ovRes as Record<string, unknown>).byCategory as { label: string; value: number }[])
+          : [];
+        setCategorySeries(cRaw.map((c) => ({ label: c.label, value: Math.round(Number(c.value ?? 0) * 0.19) })));
+      }
+    });
   }, [auth]);
 
   return (
     <>
       <PageHeader title="Profit & Loss" subtitle="Bullion cost of goods, making margin, and operating profitability" />
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Gross Revenue" value={formatCompact(pnl.grossRevenue)} change={totals.revenueChange} hint="sales total" />
-        <StatCard label="Gross Margin" value={formatCompact(pnl.grossMargin)} hint="19% blended making margin" />
-        <StatCard label="Operating Expenses" value={formatCompact(pnl.operatingExpenses)} hint="staff, rent, security, BIS" />
-        <StatCard label="Net Profit" value={formatCompact(pnl.netProfit)} change={0.14} hint="net earnings" />
+        <StatCard label="Gross Revenue" value={formatCompact(pnl.grossRevenue)} hint="sales total" />
+        <StatCard label="Gross Margin" value={formatCompact(pnl.grossMargin)} hint="estimated margin" />
+        <StatCard label="Operating Expenses" value={formatCompact(pnl.operatingExpenses)} hint="recorded expenses" />
+        <StatCard label="Net Profit" value={formatCompact(pnl.netProfit)} hint="net earnings" />
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card title="Monthly Net Margin Trend" subtitle="Estimated monthly net earnings" className="xl:col-span-2">
-          <AreaChart data={monthly.map((m) => ({ label: m.label, value: Math.round(m.revenue * 0.115) }))} format={formatCompact} />
+        <Card title="Monthly Net Margin Trend" subtitle="Estimated monthly earnings from MongoDB" className="xl:col-span-2">
+          <AreaChart data={monthlySeries} format={formatCompact} />
         </Card>
         <Card title="Profit by Category" subtitle="Contribution by jewellery type">
-          <BarList
-            data={categorySales.map((c) => ({ label: c.label, value: Math.round(c.value * 0.19) }))}
-            format={formatCompact}
-          />
+          <BarList data={categorySeries} format={formatCompact} />
         </Card>
       </div>
     </>
@@ -1589,28 +1585,60 @@ export function ProfitLossView() {
 }
 
 export function ReportsView({ kind }: { kind: "daily-closing" | "sales" | "stock" }) {
+  const auth = useAuthSession();
+  const [summary, setSummary] = useState({ revenue: 0, orders: 0, stockValue: 0, stockSkus: 0 });
+  const [monthlyOrders, setMonthlyOrders] = useState<{ label: string; value: number }[]>([]);
+  const [categoryPerf, setCategoryPerf] = useState<{ label: string; value: number }[]>([]);
+
+  useEffect(() => {
+    if (!auth) return;
+    Promise.all([
+      analyticsApi.overview().catch(() => null),
+      inventoryApi.listStock("?limit=200").catch(() => null),
+    ]).then(([ovRes, stockRes]) => {
+      const ov = ovRes as Record<string, unknown> | null;
+      const tot = (ov?.totals as Record<string, unknown> | undefined) ?? {};
+      const mRaw = Array.isArray(ov?.monthly) ? (ov.monthly as { month: string; orders: number }[]) : [];
+      const cRaw = Array.isArray(ov?.byCategory) ? (ov.byCategory as { label: string; value: number }[]) : [];
+      const stocks = Array.isArray(stockRes?.items) ? stockRes.items : [];
+      const stockValue = stocks.reduce((sum, s) => {
+        const prod = (s.product as Record<string, unknown> | null) ?? {};
+        const priceObj = prod.price && typeof prod.price === "object" ? (prod.price as Record<string, unknown>) : null;
+        const unit = Number(priceObj?.total ?? prod.sellingPrice ?? 0);
+        return sum + unit * Number(s.quantity ?? 0);
+      }, 0);
+
+      setSummary({
+        revenue: Number(tot.revenue ?? 0),
+        orders: Number(tot.orders ?? 0),
+        stockValue,
+        stockSkus: stocks.length,
+      });
+      setMonthlyOrders(mRaw.map((m) => ({ label: m.month, value: Number(m.orders ?? 0) })));
+      setCategoryPerf(cRaw.map((c) => ({ label: c.label, value: Number(c.value ?? 0) })));
+    });
+  }, [auth]);
+
   const titles = {
     "daily-closing": { title: "Daily Closing Report", subtitle: "End-of-day cash drawer, UPI/card reconciliation, and vault count sign-off" },
     sales: { title: "Sales Reports", subtitle: "Monthly sales trends, category mix, and showroom performance" },
     stock: { title: "Stock Reports", subtitle: "Vault holdings by branch, purity weight, and valuation summary" },
   }[kind];
 
-  const totalValue = stockRecords.reduce((s, r) => s + r.unitPrice * r.quantity, 0);
-
   return (
     <>
       <PageHeader title={titles.title} subtitle={titles.subtitle} />
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Total Revenue" value={formatCompact(totals.revenue)} hint="paid orders" />
-        <StatCard label="Orders Closed" value={formatNumber(totals.orders)} hint="storefront + POS" />
-        <StatCard label="Vault Valuation" value={formatCompact(totalValue)} hint={`${stockRecords.length} active SKUs`} />
+        <StatCard label="Total Revenue" value={formatCompact(summary.revenue)} hint="active orders" />
+        <StatCard label="Orders Closed" value={formatNumber(summary.orders)} hint="storefront + POS" />
+        <StatCard label="Vault Valuation" value={formatCompact(summary.stockValue)} hint={`${summary.stockSkus} stocked SKUs`} />
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <Card title="Monthly Orders" subtitle="12-month order trajectory">
-          <ColumnChart data={monthly.map((m) => ({ label: m.label, value: m.orders }))} format={formatNumber} />
+        <Card title="Monthly Orders" subtitle="Order trajectory from MongoDB">
+          <ColumnChart data={monthlyOrders} format={formatNumber} />
         </Card>
         <Card title="Category Performance" subtitle="Revenue contribution">
-          <BarList data={categorySales} format={formatCompact} />
+          <BarList data={categoryPerf} format={formatCompact} />
         </Card>
       </div>
     </>

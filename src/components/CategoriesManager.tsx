@@ -8,7 +8,6 @@ import { categoriesApi, isAuthenticated, resolveMediaUrl, uploadsApi, useAuthSes
 import { adminScopedHref } from "@/lib/navigation";
 import { formatPrice } from "@/lib/format";
 import { imageGalleryPresets, type ManagedProduct, useManagedProducts } from "@/lib/productStore";
-import { categories as defaultStoreCategories } from "@store/lib/products";
 
 const LOCAL_CATEGORIES_KEY = "dj-dashboard-categories-v1";
 
@@ -23,24 +22,13 @@ export type ManagedCategoryItem = {
   isDatabaseBacked?: boolean;
 };
 
-const uniqueDefaultCategories: ManagedCategoryItem[] = defaultStoreCategories
-  .filter((cat, index, list) => list.findIndex((item) => item.slug === cat.slug) === index)
-  .map((cat) => ({
-    slug: cat.slug,
-    name: cat.name,
-    description: cat.tagline,
-    images: cat.image ? [cat.image] : ["/P1.jpeg"],
-    active: true,
-    isDatabaseBacked: false,
-  }));
-
 function loadSavedLocalCategories(): ManagedCategoryItem[] | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(LOCAL_CATEGORIES_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    if (!Array.isArray(parsed)) return null;
     return parsed as ManagedCategoryItem[];
   } catch {
     return null;
@@ -69,7 +57,7 @@ export function CategoriesManager() {
   const allProducts = useManagedProducts();
   const editorRef = useRef<HTMLFormElement | null>(null);
 
-  const [list, setList] = useState<ManagedCategoryItem[]>(() => uniqueDefaultCategories);
+  const [list, setList] = useState<ManagedCategoryItem[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden">("all");
 
@@ -111,12 +99,9 @@ export function CategoriesManager() {
         .then((res) => {
           if (!active) return;
           const items = (res.items ?? res.data ?? []) as Record<string, unknown>[];
-          if (items.length === 0) return;
 
-          const fallbackBySlug = new Map(uniqueDefaultCategories.map((c) => [c.slug, c]));
           const mapped: ManagedCategoryItem[] = items.map((c) => {
             const catSlug = String(c.slug ?? "").toLowerCase().trim();
-            const fallback = fallbackBySlug.get(catSlug);
             const rawImages = Array.isArray(c.images)
               ? c.images.map((s) => resolveMediaUrl(String(s))).filter((s): s is string => Boolean(s))
               : [];
@@ -126,13 +111,13 @@ export function CategoriesManager() {
                 ? rawImages
                 : singleImage
                   ? [singleImage]
-                  : fallback?.images ?? ["/P1.jpeg"];
+                  : ["/P1.jpeg"];
 
             return {
               _id: c._id ? String(c._id) : undefined,
               slug: catSlug,
-              name: String(c.name ?? fallback?.name ?? catSlug),
-              description: String(c.description ?? fallback?.description ?? "Handcrafted hallmarked jewellery"),
+              name: String(c.name ?? catSlug),
+              description: String(c.description ?? "Handcrafted hallmarked jewellery"),
               images: resolvedImages,
               active: c.isActive !== false,
               backendProductCount: Number(c.productCount ?? 0),

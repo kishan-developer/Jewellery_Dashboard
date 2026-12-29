@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import { branchesApi, rolesApi, useAuthSession, usersApi } from "@/lib/apiClient";
 import {
-  branchesData,
-  initialUsers,
   type ManagedUser,
   roleLabels,
   type UserRoleKey,
@@ -72,27 +70,13 @@ function toRoleKey(name: string): UserRoleKey {
   return "manager";
 }
 
-function mapDemoUsers(): UserRow[] {
-  return initialUsers.map((u) => ({
-    ...u,
-    roleId: u.role,
-    roleLabel: roleLabels[u.role],
-    branchId: "",
-    isDatabaseBacked: false,
-    savedRoleId: u.role,
-    savedBranchId: "",
-  }));
-}
-
 export function UserManagementView({ preset = "all" }: { preset?: UserPreset }) {
   const auth = useAuthSession();
   const config = presetConfig[preset];
 
-  const [users, setUsers] = useState<UserRow[]>(() => mapDemoUsers());
+  const [users, setUsers] = useState<UserRow[]>([]);
   const [roleOptions, setRoleOptions] = useState<RoleOption[]>(fallbackRoles);
-  const [branchOptions, setBranchOptions] = useState<BranchOption[]>(
-    branchesData.map((b) => ({ _id: b.name, name: b.name })),
-  );
+  const [branchOptions, setBranchOptions] = useState<BranchOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);

@@ -2,45 +2,51 @@
 
 import { useEffect, useState } from "react";
 import { AreaChart, BarList, ColumnChart, DonutChart } from "@/components/charts";
+import { type LiveOverviewPayload } from "@/components/OverviewHeaderAndCards";
 import { OrdersTable } from "@/components/OrdersTable";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import { categorySales, cities, funnel, monthly, orders, periodLabel, productSales, totals, trafficSources } from "@/lib/analytics";
 import { analyticsApi, auditApi, notificationsApi, ordersApi, useAuthSession } from "@/lib/apiClient";
-import { auditLogsData, branchesData, notificationsData } from "@/lib/dashboardData";
-import { formatCompact, formatNumber, formatPercent, formatPrice } from "@/lib/format";
+import { formatCompact, formatNumber, formatPrice } from "@/lib/format";
 
 export function BusinessAnalyticsView() {
   const auth = useAuthSession();
   const [range, setRange] = useState<"6m" | "12m">("12m");
-  const [liveOverview, setLiveOverview] = useState<{ revenue?: number; activeBranches?: number } | null>(null);
+  const [overview, setOverview] = useState<LiveOverviewPayload | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!auth) return;
-    analyticsApi
-      .overview()
-      .then((res) => {
-        const rev = Number((res.sales as Record<string, unknown> | undefined)?.totalRevenue ?? 0);
-        const brs = Number((res.counts as Record<string, unknown> | undefined)?.branches ?? 0);
-        if (rev > 0 || brs > 0) setLiveOverview({ revenue: rev || undefined, activeBranches: brs || undefined });
+    let active = true;
+    Promise.resolve()
+      .then(() => {
+        if (active) setLoading(true);
+        return analyticsApi.overview();
       })
-      .catch(() => {});
+      .then((res) => {
+        if (active && res) setOverview(res as unknown as LiveOverviewPayload);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [auth]);
 
-  const series = range === "6m" ? monthly.slice(-6) : monthly;
-  const grossRev = liveOverview?.revenue ?? totals.revenue;
-  const activeBranchCount = liveOverview?.activeBranches ?? branchesData.length;
-  const branchRevenue = [
-    { label: "Hazratganj Flagship", value: Math.round(grossRev * 0.48), note: "48% share" },
-    { label: "Gomti Nagar Showroom", value: Math.round(grossRev * 0.32), note: "32% share" },
-    { label: "Online Storefront", value: Math.round(grossRev * 0.12), note: "12% share" },
-    { label: "Aminabad Heritage", value: Math.round(grossRev * 0.08), note: "8% share" },
-  ];
+  const rawMonthly = overview?.monthly ?? [];
+  const series = range === "6m" ? rawMonthly.slice(-6) : rawMonthly;
+  const grossRev = overview?.totals?.revenue ?? 0;
+  const totalOrders = overview?.totals?.orders ?? 0;
+  const avgOrder = overview?.totals?.averageOrder ?? 0;
+  const activeBranchCount = overview?.operations?.activeBranches ?? 0;
 
   return (
     <>
       <PageHeader
         title="Business Analytics"
-        subtitle={`Multi-branch revenue, conversion & category intelligence · ${periodLabel}`}
+        subtitle="Real-time revenue, category split, city demand & order intelligence from MongoDB"
+        badge={loading ? "Syncing…" : "Live MongoDB"}
         actions={
           <div className="inline-flex rounded-xl border border-line bg-white p-1 text-xs">
             {(["6m", "12m"] as const).map((key) => (
@@ -60,42 +66,67 @@ export function BusinessAnalyticsView() {
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Gross Revenue" value={formatCompact(grossRev)} change={totals.revenueChange} hint="vs prior month" />
-        <StatCard label="Total Sessions" value={formatNumber(totals.sessions)} change={0.11} hint="storefront traffic" />
-        <StatCard label="Avg. Ticket Size" value={formatPrice(Math.round(totals.averageOrder))} change={totals.averageOrderChange} hint="per paid invoice" />
-        <StatCard label="Active Branches" value={`${activeBranchCount}`} hint="Lucknow showrooms & vault" />
+        <StatCard label="Gross Revenue" value={formatCompact(grossRev)} hint="from non-cancelled orders" />
+        <StatCard label="Total Orders" value={formatNumber(totalOrders)} hint={`${overview?.totals?.allOrdersCount ?? 0} total recorded`} />
+        <StatCard label="Avg. Ticket Size" value={formatPrice(Math.round(avgOrder))} hint="per active order" />
+        <StatCard label="Active Branches" value={`${activeBranchCount}`} hint="configured showrooms & vaults" />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card title="Revenue Trajectory" subtitle={`Showing ${range === "6m" ? "last 6" : "last 12"} months`} className="xl:col-span-2">
-          <AreaChart data={series.map((m) => ({ label: m.label, value: m.revenue }))} format={formatCompact} />
+        <Card title="Revenue Trajectory" subtitle={`Showing ${range === "6m" ? "last 6" : "last 12"} active months`} className="xl:col-span-2">
+          <AreaChart data={series.map((m) => ({ label: m.month, value: m.revenue }))} format={formatCompact} />
         </Card>
-        <Card title="Branch Performance" subtitle="Revenue split by channel">
-          <BarList data={branchRevenue} format={formatCompact} />
+        <Card title="Top Products" subtitle="Highest revenue pieces">
+          <BarList
+            data={(overview?.topProducts ?? []).map((p) => ({
+              label: p.name,
+              value: p.revenue,
+              note: `${p.units} sold`,
+            }))}
+            format={formatCompact}
+          />
         </Card>
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card title="Order Volume" subtitle="Paid orders per month">
-          <ColumnChart data={series.map((m) => ({ label: m.label, value: m.orders }))} format={formatNumber} />
+          <ColumnChart data={series.map((m) => ({ label: m.month, value: m.orders }))} format={formatNumber} />
         </Card>
         <Card title="Category Share" subtitle="By gross sales">
-          <DonutChart data={categorySales} format={formatCompact} centerLabel="Sales" />
+          <DonutChart data={overview?.byCategory ?? []} format={formatCompact} centerLabel="Sales" />
         </Card>
-        <Card title="Top Cities" subtitle="Online buyers">
-          <BarList data={cities.slice(0, 5)} format={formatCompact} />
+        <Card title="Top Cities" subtitle="Online & showroom buyers">
+          <BarList
+            data={(overview?.byCity ?? []).map((c) => ({
+              label: c.label,
+              value: c.value,
+              note: c.orders ? `${c.orders} orders` : undefined,
+            }))}
+            format={formatCompact}
+          />
         </Card>
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <Card title="Conversion Funnel" subtitle="Landing to completed checkout">
+        <Card title="Order Status Breakdown" subtitle="Lifecycle across all orders">
           <BarList
-            data={funnel.map((step) => ({ ...step, note: formatPercent(step.value / funnel[0].value) }))}
+            data={(overview?.byStatus ?? []).map((s) => ({
+              label: s.label,
+              value: s.value,
+              note: s.revenue ? formatCompact(s.revenue) : undefined,
+            }))}
             format={formatNumber}
           />
         </Card>
-        <Card title="Acquisition Channels" subtitle="Share of sessions">
-          <BarList data={trafficSources} format={(v) => `${v}%`} />
+        <Card title="Payment Methods" subtitle="Revenue split by tender type">
+          <BarList
+            data={(overview?.byPaymentMethod ?? []).map((p) => ({
+              label: p.label,
+              value: p.value,
+              note: p.orders ? `${p.orders} orders` : undefined,
+            }))}
+            format={formatCompact}
+          />
         </Card>
       </div>
     </>
@@ -104,44 +135,38 @@ export function BusinessAnalyticsView() {
 
 export function DailySalesOverviewView() {
   const auth = useAuthSession();
-  const [liveOrders, setLiveOrders] = useState<Record<string, unknown>[] | null>(null);
+  const [liveOrders, setLiveOrders] = useState<Record<string, unknown>[]>([]);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!auth) return;
     let active = true;
-    ordersApi
-      .list("?limit=100")
+    Promise.resolve()
+      .then(() => {
+        if (active) setLoading(true);
+        return ordersApi.list("?limit=100");
+      })
       .then((res) => {
         if (active) setLiveOrders(Array.isArray(res.items) ? res.items : []);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
   }, [auth]);
 
-  const todaysOrders = orders.slice(0, 8);
-  const usingLive = Boolean(auth && liveOrders && liveOrders.length > 0);
-  const liveActive = (liveOrders ?? []).filter((o) => o.status !== "Cancelled" && o.status !== "Returned");
-  const todaysTotal = usingLive
-    ? liveActive.slice(0, 12).reduce((sum, o) => sum + Number(o.grandTotal ?? 0), 0)
-    : todaysOrders.reduce((acc, o) => acc + o.total, 0);
+  const liveActive = liveOrders.filter((o) => o.status !== "Cancelled" && o.status !== "Returned");
+  const todaysTotal = liveActive.slice(0, 12).reduce((sum, o) => sum + Number(o.grandTotal ?? 0), 0);
 
-  const totalGoldGrams = usingLive
-    ? liveActive.slice(0, 12).reduce((sum, o) => {
-        const lines = Array.isArray(o.lines) ? (o.lines as Record<string, unknown>[]) : [];
-        return sum + lines.reduce((ls, l) => ls + Number(l.netWeight ?? 0) * Number(l.quantity ?? 1), 0);
-      }, 0)
-    : 68.4;
+  const totalGoldGrams = liveActive.slice(0, 12).reduce((sum, o) => {
+    const lines = Array.isArray(o.lines) ? (o.lines as Record<string, unknown>[]) : [];
+    return sum + lines.reduce((ls, l) => ls + Number(l.netWeight ?? 0) * Number(l.quantity ?? 1), 0);
+  }, 0);
 
   const liveTopItems = (() => {
-    if (!usingLive) {
-      return productSales.slice(0, 5).map((item) => ({
-        label: item.product.name,
-        value: item.revenue,
-        note: `${item.units} pcs`,
-      }));
-    }
     const tally = new Map<string, { value: number; units: number }>();
     for (const o of liveActive) {
       const lines = Array.isArray(o.lines) ? (o.lines as Record<string, unknown>[]) : [];
@@ -160,32 +185,29 @@ export function DailySalesOverviewView() {
       .map(([label, stat]) => ({ label, value: stat.value, note: `${stat.units} pcs` }));
   })();
 
-  const invoiceCount = usingLive ? liveActive.slice(0, 12).length : todaysOrders.length;
-  const paidCount = usingLive
-    ? liveActive.filter((o) => o.paymentStatus === "Paid").length
-    : 14;
-  const convRate = usingLive && liveOrders && liveOrders.length > 0
-    ? `${Math.round((paidCount / liveOrders.length) * 100)}%`
-    : "64%";
+  const invoiceCount = liveActive.slice(0, 12).length;
+  const paidCount = liveActive.filter((o) => o.paymentStatus === "Paid").length;
+  const convRate = liveOrders.length > 0 ? `${Math.round((paidCount / liveOrders.length) * 100)}%` : "0%";
 
   return (
     <>
       <PageHeader
         title="Daily Sales Overview"
-        subtitle={usingLive ? "Live storefront & showroom orders synced from MongoDB" : "Today's counter invoices, online orders & top moving designs"}
+        subtitle="Live storefront & showroom orders synced from MongoDB"
+        badge={loading ? "Syncing…" : `${liveOrders.length} orders`}
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Recent Billing" value={formatPrice(todaysTotal)} change={0.084} hint="active orders" />
+        <StatCard label="Recent Billing" value={formatPrice(todaysTotal)} hint="active orders" />
         <StatCard label="Invoices Closed" value={`${invoiceCount}`} hint="showroom + online" />
         <StatCard label="Metal Weight Sold" value={`${Math.round(totalGoldGrams * 100) / 100} g`} hint="hallmarked weight" />
-        <StatCard label="Paid Settlement Rate" value={convRate} hint={usingLive ? `${paidCount} paid orders` : "14 of 22 enquiries"} />
+        <StatCard label="Paid Settlement Rate" value={convRate} hint={`${paidCount} paid orders`} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <section className="card xl:col-span-2">
           <h2 className="card-title mb-3">Recent Orders</h2>
-          <OrdersTable orders={todaysOrders} />
+          <OrdersTable limit={8} />
         </section>
         <Card title="Fastest Moving Pieces" subtitle="Units sold">
           <BarList data={liveTopItems} format={formatCompact} />
@@ -195,31 +217,52 @@ export function DailySalesOverviewView() {
   );
 }
 
+type NotificationRow = {
+  _id: string;
+  id: string;
+  title: string;
+  detail: string;
+  time: string;
+  category: string;
+  unread: boolean;
+};
+
 export function NotificationsView() {
   const auth = useAuthSession();
-  const [items, setItems] = useState(notificationsData.map((n) => ({ _id: "", ...n })));
+  const [items, setItems] = useState<NotificationRow[]>([]);
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!auth) return;
-    notificationsApi
-      .list()
-      .then((res) => {
-        if (res.items?.length) {
-          setItems(
-            res.items.map((n) => ({
-              _id: String(n._id ?? ""),
-              id: String(n._id ?? ""),
-              title: String(n.title ?? ""),
-              detail: String(n.detail ?? ""),
-              time: String(n.createdAt ?? "").slice(0, 16).replace("T", " "),
-              category: String(n.category ?? "System"),
-              unread: !n.read,
-            })),
-          );
-        }
+    let active = true;
+    Promise.resolve()
+      .then(() => {
+        if (active) setLoading(true);
+        return notificationsApi.list();
       })
-      .catch(() => {});
+      .then((res) => {
+        if (!active) return;
+        const raw = Array.isArray(res.items) ? res.items : [];
+        setItems(
+          raw.map((n) => ({
+            _id: String(n._id ?? ""),
+            id: String(n._id ?? ""),
+            title: String(n.title ?? ""),
+            detail: String(n.detail ?? ""),
+            time: String(n.createdAt ?? "").slice(0, 16).replace("T", " "),
+            category: String(n.category ?? "System"),
+            unread: !n.read && n.unread !== false,
+          })),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [auth]);
 
   const unreadCount = items.filter((i) => i.unread).length;
@@ -233,6 +276,7 @@ export function NotificationsView() {
     }
     setItems((prev) => prev.map((item) => ({ ...item, unread: false })));
   };
+
   const toggleRead = async (id: string) => {
     const target = items.find((i) => i.id === id);
     if (auth && target?._id) {
@@ -248,7 +292,7 @@ export function NotificationsView() {
       <PageHeader
         title="Notifications"
         subtitle={`${unreadCount} unread operational alerts across inventory, rates, and billing`}
-        badge={`${unreadCount} unread`}
+        badge={loading ? "Loading…" : `${unreadCount} unread`}
         actions={
           <button
             type="button"
@@ -277,7 +321,9 @@ export function NotificationsView() {
 
       <section className="card divide-y divide-line p-0">
         {visible.length === 0 ? (
-          <p className="p-8 text-center text-sm text-muted">You&apos;re all caught up — no unread alerts.</p>
+          <p className="p-8 text-center text-sm text-muted">
+            {loading ? "Loading notifications from MongoDB…" : "You're all caught up — no operational alerts."}
+          </p>
         ) : (
           visible.map((item) => (
             <div
@@ -312,35 +358,57 @@ export function NotificationsView() {
   );
 }
 
+type AuditLogRow = {
+  id: string;
+  timestamp: string;
+  actor: string;
+  role: string;
+  action: string;
+  target: string;
+  ip: string;
+};
+
 export function ActivityLogsView() {
   const auth = useAuthSession();
-  const [logs, setLogs] = useState(auditLogsData);
+  const [logs, setLogs] = useState<AuditLogRow[]>([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("All");
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!auth) return;
-    auditApi
-      .list()
-      .then((res) => {
-        if (res.items?.length) {
-          setLogs(
-            res.items.map((l) => {
-              const actor = (l.actor as Record<string, unknown> | null) ?? {};
-              return {
-                id: String(l._id ?? "").slice(-6).toUpperCase(),
-                timestamp: String(l.createdAt ?? "").slice(0, 16).replace("T", " "),
-                actor: String(actor.name ?? actor.email ?? "System"),
-                role: "Staff",
-                action: String(l.action ?? ""),
-                target: `${String(l.entity ?? "")}${l.entityId ? ` #${String(l.entityId).slice(-5)}` : ""}`,
-                ip: "API",
-              };
-            }),
-          );
-        }
+    let active = true;
+    Promise.resolve()
+      .then(() => {
+        if (active) setLoading(true);
+        return auditApi.list();
       })
-      .catch(() => {});
+      .then((res) => {
+        if (!active) return;
+        const raw = Array.isArray(res.items) ? res.items : [];
+        setLogs(
+          raw.map((l) => {
+            const actor = (l.actor as Record<string, unknown> | null) ?? {};
+            const actorRole = actor.role && typeof actor.role === "object" ? (actor.role as Record<string, unknown>) : null;
+            return {
+              id: String(l._id ?? "").slice(-6).toUpperCase(),
+              timestamp: String(l.createdAt ?? "").slice(0, 16).replace("T", " "),
+              actor: String(actor.name ?? actor.email ?? "System"),
+              role: String(actorRole?.label ?? actorRole?.name ?? "Staff"),
+              action: String(l.action ?? ""),
+              target: `${String(l.entity ?? "")}${l.entityId ? ` #${String(l.entityId).slice(-5)}` : ""}`,
+              ip: String(l.ip ?? "API"),
+            };
+          }),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [auth]);
 
   const rolesList = ["All", ...new Set(logs.map((l) => l.role))];
@@ -358,7 +426,11 @@ export function ActivityLogsView() {
 
   return (
     <>
-      <PageHeader title="Activity Logs" subtitle="Immutable audit trail for rate updates, vault transfers, and user actions" />
+      <PageHeader
+        title="Activity Logs"
+        subtitle="Immutable audit trail for rate updates, vault transfers, and user actions"
+        badge={loading ? "Loading…" : `${logs.length} logs`}
+      />
 
       <section className="card">
         <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -396,19 +468,27 @@ export function ActivityLogsView() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((log) => (
-                <tr key={log.id}>
-                  <td className="font-mono text-xs text-muted">{log.id}</td>
-                  <td className="text-muted">{log.timestamp}</td>
-                  <td className="font-semibold">{log.actor}</td>
-                  <td>
-                    <Badge tone="gold">{log.role}</Badge>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center text-xs text-muted">
+                    {loading ? "Loading activity logs from MongoDB…" : "No audit logs recorded yet."}
                   </td>
-                  <td className="font-mono text-xs text-primary-dark">{log.action}</td>
-                  <td>{log.target}</td>
-                  <td className="font-mono text-xs text-muted">{log.ip}</td>
                 </tr>
-              ))}
+              ) : (
+                filtered.map((log) => (
+                  <tr key={log.id}>
+                    <td className="font-mono text-xs text-muted">{log.id}</td>
+                    <td className="text-muted">{log.timestamp}</td>
+                    <td className="font-semibold">{log.actor}</td>
+                    <td>
+                      <Badge tone="gold">{log.role}</Badge>
+                    </td>
+                    <td className="font-mono text-xs text-primary-dark">{log.action}</td>
+                    <td>{log.target}</td>
+                    <td className="font-mono text-xs text-muted">{log.ip}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

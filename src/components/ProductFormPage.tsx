@@ -29,7 +29,6 @@ import {
   uploadsApi,
   useAuthSession,
 } from "@/lib/apiClient";
-import { branchesData } from "@/lib/dashboardData";
 import { formatPrice } from "@/lib/format";
 import { adminScopedHref } from "@/lib/navigation";
 import { calcJewelleryCosting, MAX_JEWELLERY_WEIGHT, round3, sanitizeWeightFloat } from "@/lib/jewelleryCosting";
@@ -288,7 +287,7 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     gstPercent: "3",
     stockQty: "10",
     reorderLevel: "2",
-    branch: branchesData[0].name,
+    branch: "Main Branch",
     warehouse: "Hazratganj Main Vault",
     warehouseId: "",
     status: "Published",
@@ -493,7 +492,7 @@ function makeFullSampleValues(nextIndex = 13): FormValues {
     gstPercent: "3",
     stockQty: "20",
     reorderLevel: "3",
-    branch: branchesData[0].name,
+    branch: "Main Branch",
     warehouse: "Hazratganj Main Vault",
     warehouseId: "",
     status: "Published",
@@ -2437,10 +2436,7 @@ function ProductEditorForm({
                 className={builderInputCls}
               >
                 {(() => {
-                  const baseBranches =
-                    backendBranches.length > 0
-                      ? backendBranches.map((b) => ({ id: b._id, name: b.name }))
-                      : branchesData;
+                  const baseBranches = backendBranches.map((b) => ({ id: b._id, name: b.name }));
                   const optionsList =
                     form.branch && !baseBranches.some((b) => b.name === form.branch)
                       ? [...baseBranches, { id: "current-branch", name: form.branch }]

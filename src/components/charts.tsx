@@ -130,6 +130,13 @@ export function ColumnChart({ data, format }: { data: Datum[]; format: (value: n
 
 export function DonutChart({ data, format, centerLabel }: { data: Datum[]; format: (value: number) => string; centerLabel: string }) {
   const total = data.reduce((sum, datum) => sum + datum.value, 0);
+  if (data.length === 0 || total <= 0) {
+    return (
+      <div className="flex h-40 items-center justify-center text-xs text-muted">
+        No data recorded yet.
+      </div>
+    );
+  }
   const offsets = data.map((_, i) => data.slice(0, i).reduce((sum, datum) => sum + (datum.value / total) * 100, 0));
 
   return (
@@ -172,7 +179,14 @@ export function DonutChart({ data, format, centerLabel }: { data: Datum[]; forma
 }
 
 export function BarList({ data, format }: { data: (Datum & { note?: string })[]; format: (value: number) => string }) {
-  const max = Math.max(...data.map((datum) => datum.value));
+  if (data.length === 0) {
+    return (
+      <div className="flex h-32 items-center justify-center text-xs text-muted">
+        No records available yet.
+      </div>
+    );
+  }
+  const max = Math.max(1, ...data.map((datum) => datum.value));
 
   return (
     <ul className="space-y-3 sm:space-y-3.5">

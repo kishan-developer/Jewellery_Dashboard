@@ -5,9 +5,9 @@ import { CategoriesManager } from "@/components/CategoriesManager";
 import { CollectionsManager } from "@/components/CollectionsManager";
 import { WeightInput } from "@/components/product-builder/WeightInput";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import { metalRatesApi } from "@/lib/apiClient";
-import { metalRatesData, stockRecords } from "@/lib/dashboardData";
+import { metalRatesApi, useAuthSession } from "@/lib/apiClient";
 import { formatPrice } from "@/lib/format";
+import { syncManagedProductsFromBackend, useManagedProducts } from "@/lib/productStore";
 import initialGoldRates from "@store/data/gold-rates.json";
 import type { OtherMetalRate } from "@store/lib/goldPricing";
 
@@ -50,19 +50,40 @@ export function ProductAttributesView() {
 }
 
 export function BarcodeManagementView() {
+  const auth = useAuthSession();
+  const managedProducts = useManagedProducts();
   const [query, setQuery] = useState("");
-  const [selectedSku, setSelectedSku] = useState(stockRecords[0].sku);
-  const filtered = stockRecords.filter(
+  const [selectedSku, setSelectedSku] = useState("");
+
+  useEffect(() => {
+    if (!auth) return;
+    syncManagedProductsFromBackend().catch(() => {});
+  }, [auth]);
+
+  const rows = managedProducts.map((p) => ({
+    sku: p.sku || p.id,
+    barcode: p.sku || p.id,
+    productName: p.name,
+    metal: p.metal,
+    netWeightGrams: p.netWeightGrams,
+    unitPrice: p.price,
+  }));
+
+  const filtered = rows.filter(
     (row) =>
       row.sku.toLowerCase().includes(query.toLowerCase()) ||
-      row.barcode.includes(query) ||
+      row.barcode.toLowerCase().includes(query.toLowerCase()) ||
       row.productName.toLowerCase().includes(query.toLowerCase()),
   );
-  const active = stockRecords.find((r) => r.sku === selectedSku) ?? stockRecords[0];
+  const active = rows.find((r) => r.sku === selectedSku) ?? rows[0];
 
   return (
     <>
-      <PageHeader title="Barcode Management" subtitle="HUID, SKU & barcode lookup and jewellery tag generator" />
+      <PageHeader
+        title="Barcode Management"
+        subtitle="HUID, SKU & barcode lookup and jewellery tag generator from MongoDB products"
+        badge={`${rows.length} SKUs`}
+      />
 
       <div className="grid gap-4 lg:grid-cols-12">
         <section className="card lg:col-span-8">
@@ -85,49 +106,61 @@ export function BarcodeManagementView() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((row) => (
-                  <tr key={row.sku}>
-                    <td className="font-mono text-xs font-semibold text-primary-dark">{row.sku}</td>
-                    <td className="font-mono text-xs text-muted">{row.barcode}</td>
-                    <td className="font-semibold">{row.productName}</td>
-                    <td className="text-muted">{row.netWeightGrams.toFixed(1)} g</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedSku(row.sku)}
-                        className="rounded-lg border border-line px-2.5 py-1 text-xs hover:border-primary hover:text-primary-dark"
-                      >
-                        Preview Tag
-                      </button>
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-xs text-muted">
+                      No matching SKUs in MongoDB catalogue.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filtered.map((row) => (
+                    <tr key={row.sku}>
+                      <td className="font-mono text-xs font-semibold text-primary-dark">{row.sku}</td>
+                      <td className="font-mono text-xs text-muted">{row.barcode}</td>
+                      <td className="font-semibold">{row.productName}</td>
+                      <td className="text-muted">{row.netWeightGrams.toFixed(2)} g</td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSku(row.sku)}
+                          className="rounded-lg border border-line px-2.5 py-1 text-xs hover:border-primary hover:text-primary-dark"
+                        >
+                          Preview Tag
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         </section>
 
         <Card title="Jewellery Tag Preview" subtitle="Thermal dumbbell label format" className="lg:col-span-4">
-          <div className="rounded-2xl border border-dashed border-primary/50 bg-canvas p-5 text-center">
-            <p className="text-[11px] font-semibold tracking-[0.2em] text-primary-dark uppercase">Dhammawat Jewellers</p>
-            <p className="mt-2 text-sm font-semibold">{active.productName}</p>
-            <p className="mt-1 text-xs text-muted">
-              {active.metal} · Net Wt {active.netWeightGrams.toFixed(2)}g
-            </p>
-            <div className="mx-auto my-4 flex h-12 max-w-[200px] items-stretch justify-center gap-0.5 bg-white p-2">
-              {active.barcode.split("").map((digit, i) => (
-                <span
-                  key={`${digit}-${i}`}
-                  className="bg-obsidian"
-                  style={{ width: `${(Number(digit) % 3) + 1}px` }}
-                />
-              ))}
+          {!active ? (
+            <p className="text-xs text-muted">Select or create products in MongoDB to preview barcode tags.</p>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-primary/50 bg-canvas p-5 text-center">
+              <p className="text-[11px] font-semibold tracking-[0.2em] text-primary-dark uppercase">Dhammawat Jewellers</p>
+              <p className="mt-2 text-sm font-semibold">{active.productName}</p>
+              <p className="mt-1 text-xs text-muted">
+                {active.metal} · Net Wt {active.netWeightGrams.toFixed(2)}g
+              </p>
+              <div className="mx-auto my-4 flex h-12 max-w-[200px] items-stretch justify-center gap-0.5 bg-white p-2">
+                {active.barcode.split("").map((digit, i) => (
+                  <span
+                    key={`${digit}-${i}`}
+                    className="bg-obsidian"
+                    style={{ width: `${(digit.charCodeAt(0) % 3) + 1}px` }}
+                  />
+                ))}
+              </div>
+              <p className="font-mono text-xs tracking-widest">{active.barcode}</p>
+              <p className="mt-2 text-xs font-semibold text-ink">
+                {active.sku} · {formatPrice(active.unitPrice)}
+              </p>
             </div>
-            <p className="font-mono text-xs tracking-widest">{active.barcode}</p>
-            <p className="mt-2 text-xs font-semibold text-ink">
-              {active.sku} · {formatPrice(active.unitPrice)}
-            </p>
-          </div>
+          )}
         </Card>
       </div>
     </>
@@ -142,12 +175,12 @@ export function ProductPricingView() {
     ? defaultSilverItem.unit === "per_10g"
       ? Math.round(defaultSilverItem.rate / 10)
       : defaultSilverItem.rate
-    : Math.round(metalRatesData.silverPerKg / 1000);
+    : 120;
 
   const [liveRates, setLiveRates] = useState({
-    gold24kPer10g: initialGoldRates.gold24kPer10g || metalRatesData.gold24kPer10g,
-    gold22kPer10g: Math.round((initialGoldRates.gold24kPer10g || metalRatesData.gold24kPer10g) * (22 / 24)),
-    gold18kPer10g: initialGoldRates.gold18kPer10g || metalRatesData.gold18kPer10g,
+    gold24kPer10g: initialGoldRates.gold24kPer10g,
+    gold22kPer10g: Math.round(initialGoldRates.gold24kPer10g * (22 / 24)),
+    gold18kPer10g: initialGoldRates.gold18kPer10g,
     gold14kPer10g: initialGoldRates.gold14kPer10g,
     diamondPerCarat: defaultDiamondRate,
     silverPerGram: defaultSilverPerGram,
@@ -599,20 +632,55 @@ export function ProductPricingView() {
 }
 
 export function MetalPurityView() {
+  const [rates, setRates] = useState({
+    gold24kPer10g: 0,
+    gold18kPer10g: 0,
+    gold14kPer10g: 0,
+    silver10g: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+    metalRatesApi
+      .caratRates()
+      .then((res) => {
+        if (!active || !res) return;
+        const others = Array.isArray(res.otherMetals) ? (res.otherMetals as OtherMetalRate[]) : [];
+        const sil = others.find((m) => m.category === "silver");
+        const sil10g = sil ? (sil.unit === "per_gram" ? Math.round(sil.rate * 10) : sil.rate) : 0;
+        setRates({
+          gold24kPer10g: Number(res.gold24kPer10g || 0),
+          gold18kPer10g: Number(res.gold18kPer10g || 0),
+          gold14kPer10g: Number(res.gold14kPer10g || 0),
+          silver10g: sil10g,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const gold22k = rates.gold24kPer10g > 0 ? Math.round(rates.gold24kPer10g * (22 / 24)) : 0;
+
   const purities = [
-    { karat: "24K Gold", hallmark: "999", purity: "99.9%", rate10g: metalRatesData.gold24kPer10g, usage: "Coins, bullion bars & investment" },
-    { karat: "22K Gold", hallmark: "916", purity: "91.6%", rate10g: metalRatesData.gold22kPer10g, usage: "Everyday bands, bangles, chains & bridal sets" },
-    { karat: "18K Gold", hallmark: "750", purity: "75.0%", rate10g: metalRatesData.gold18kPer10g, usage: "Rose gold, lightweight hoops & diamond settings" },
-    { karat: "14K Gold", hallmark: "585", purity: "58.5%", rate10g: Math.round(metalRatesData.gold24kPer10g * 0.585), usage: "Daily-wear contemporary & studio pieces" },
-    { karat: "Fine Silver", hallmark: "999", purity: "99.9%", rate10g: Math.round(metalRatesData.silverPerKg / 100), usage: "Silver coins, gifting articles & utensils" },
+    { karat: "24K Gold", hallmark: "999", purity: "99.9%", rate10g: rates.gold24kPer10g, usage: "Coins, bullion bars & investment" },
+    { karat: "22K Gold", hallmark: "916", purity: "91.6%", rate10g: gold22k, usage: "Everyday bands, bangles, chains & bridal sets" },
+    { karat: "18K Gold", hallmark: "750", purity: "75.0%", rate10g: rates.gold18kPer10g, usage: "Rose gold, lightweight hoops & diamond settings" },
+    { karat: "14K Gold", hallmark: "585", purity: "58.5%", rate10g: rates.gold14kPer10g, usage: "Daily-wear contemporary & studio pieces" },
+    { karat: "Fine Silver", hallmark: "999", purity: "99.9%", rate10g: rates.silver10g, usage: "Silver coins, gifting articles & utensils" },
   ];
 
   return (
     <>
-      <PageHeader title="Metal Purity" subtitle="BIS hallmark purity standards and live Lucknow per-10g benchmarks" />
+      <PageHeader title="Metal Purity" subtitle="BIS hallmark purity standards and live per-10g benchmarks from Backend API" />
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="BIS Standards" value="5 grades" hint="HUID compliant" />
-        <StatCard label="Primary Jewellery Grade" value="22K · 916" hint={`${formatPrice(metalRatesData.gold22kPer10g)} /10g`} />
+        <StatCard
+          label="Primary Jewellery Grade"
+          value="22K · 916"
+          hint={gold22k > 0 ? `${formatPrice(gold22k)} /10g` : "Set 24K rate to display"}
+        />
         <StatCard label="Purity Verification" value="100%" hint="XRF karatmeter tested" />
       </div>
       <section className="card mt-4">
@@ -623,7 +691,7 @@ export function MetalPurityView() {
                 <th>Metal Grade</th>
                 <th>BIS Stamp</th>
                 <th>Fineness</th>
-                <th className="text-right">Lucknow Rate / 10g</th>
+                <th className="text-right">Live Rate / 10g</th>
                 <th>Recommended Usage</th>
               </tr>
             </thead>
@@ -635,7 +703,7 @@ export function MetalPurityView() {
                     <Badge tone="gold">{p.hallmark}</Badge>
                   </td>
                   <td className="text-muted">{p.purity}</td>
-                  <td className="text-right font-semibold">{formatPrice(p.rate10g)}</td>
+                  <td className="text-right font-semibold">{p.rate10g > 0 ? formatPrice(p.rate10g) : "—"}</td>
                   <td className="text-muted">{p.usage}</td>
                 </tr>
               ))}

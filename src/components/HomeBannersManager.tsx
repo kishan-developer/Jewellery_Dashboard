@@ -11,7 +11,6 @@ import {
   uploadsApi,
   useAuthSession,
 } from "@/lib/apiClient";
-import fallbackBanners from "@store/data/banners.json";
 
 const inputCls =
   "mt-1 h-9 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm text-ink outline-none focus:border-primary focus:bg-white";
@@ -40,10 +39,7 @@ export function HomeBannersManager() {
       .then(([bannerRes, uploadRes]) => {
         if (!active) return;
         const rawItems = (bannerRes?.items ?? bannerRes?.slides ?? []) as Record<string, unknown>[];
-        const loadedSlides =
-          rawItems.length > 0
-            ? rawItems.map((item, idx) => mapBannerSlide(item, idx))
-            : (fallbackBanners as BannerSlide[]);
+        const loadedSlides = rawItems.map((item, idx) => mapBannerSlide(item, idx));
         setSlides(loadedSlides);
 
         const uploadedUrls = (uploadRes?.items ?? []).map((u) => resolveMediaUrl(u.url)).filter(Boolean);
@@ -55,7 +51,7 @@ export function HomeBannersManager() {
       })
       .catch(() => {
         if (active) {
-          setSlides(fallbackBanners as BannerSlide[]);
+          setSlides([]);
           setNotice({ tone: "error", text: "Could not load banner settings from Backend API." });
           setLoading(false);
         }

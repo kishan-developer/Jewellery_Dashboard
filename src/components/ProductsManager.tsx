@@ -11,7 +11,6 @@ import {
   categoryOptions,
   deleteManagedProduct,
   type ManagedProduct,
-  resetManagedProducts,
   syncManagedProductsFromBackend,
   useManagedProducts,
 } from "@/lib/productStore";
@@ -154,12 +153,6 @@ export function ProductsManager() {
     deleteManagedProduct(product.id);
     setPendingDeleteId(null);
     showNotice(`Deleted "${product.name}"`);
-  };
-
-  const handleReset = () => {
-    resetManagedProducts();
-    setPendingDeleteId(null);
-    showNotice("Catalogue restored to default items");
   };
 
   const clearFilters = () => {
@@ -320,7 +313,7 @@ export function ProductsManager() {
         badge={auth ? (syncing ? "Syncing MongoDB…" : `${stats.count} in MongoDB`) : `${stats.count} designs`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {auth ? (
+            {auth && (
               <button
                 type="button"
                 disabled={syncing}
@@ -328,14 +321,6 @@ export function ProductsManager() {
                 className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink disabled:opacity-50"
               >
                 {syncing ? "Syncing…" : "Refresh DB"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink"
-              >
-                Reset Demo
               </button>
             )}
             <Link

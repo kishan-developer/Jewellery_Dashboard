@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Order, OrderStatus } from "@/lib/analytics";
 import { useAuthSession } from "@/lib/apiClient";
 import { formatDate, formatPrice } from "@/lib/format";
 import { useGetOrdersQuery } from "@/store/api/dashboardApi";
 import { StatusBadge } from "./ui";
+
+export type OrderStatus = "Delivered" | "Shipped" | "Processing" | "Cancelled" | "Returned";
 
 type Row = {
   id: string;
@@ -24,16 +25,29 @@ function toStatus(raw: unknown): OrderStatus {
   return VALID_STATUSES.has(s) ? s : "Processing";
 }
 
-export function OrdersTable({ orders }: { orders: Order[] }) {
+export function OrdersTable({
+  orders = [],
+  limit = 10,
+}: {
+  orders?: {
+    id: string;
+    date: string;
+    customer: { name: string; city: string };
+    lines: { product: { name: string }; quantity: number }[];
+    status: OrderStatus;
+    total: number;
+  }[];
+  limit?: number;
+}) {
   const auth = useAuthSession();
-  const { data: liveOrdersData } = useGetOrdersQuery(`?limit=${Math.max(10, orders.length)}`, {
+  const { data: liveOrdersData } = useGetOrdersQuery(`?limit=${Math.max(10, limit)}`, {
     skip: !auth,
   });
 
   const rows: Row[] = useMemo(() => {
     const liveItems = auth ? liveOrdersData?.items : undefined;
-    if (liveItems?.length) {
-      return liveItems.map((o) => {
+    if (Array.isArray(liveItems)) {
+      return liveItems.slice(0, limit).map((o) => {
         const lines = Array.isArray(o.lines)
           ? (o.lines as Record<string, unknown>[])
           : Array.isArray(o.items)
@@ -54,7 +68,7 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
       });
     }
 
-    return orders.map((order) => ({
+    return orders.slice(0, limit).map((order) => ({
       id: order.id,
       date: order.date,
       customerName: order.customer.name,
@@ -65,7 +79,7 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
       status: order.status,
       total: order.total,
     }));
-  }, [auth, liveOrdersData, orders]);
+  }, [auth, limit, liveOrdersData, orders]);
 
   return (
     <div className="overflow-x-auto">
@@ -81,21 +95,29 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((order) => (
-            <tr key={order.id}>
-              <td className="font-semibold text-primary-dark">{order.id}</td>
-              <td className="text-muted">{formatDate(order.date)}</td>
-              <td>
-                {order.customerName}
-                <span className="ml-2 text-xs text-muted">{order.city}</span>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="py-6 text-center text-xs text-muted">
+                No orders recorded yet.
               </td>
-              <td className="text-muted">{order.itemsSummary}</td>
-              <td>
-                <StatusBadge status={order.status} />
-              </td>
-              <td className="text-right font-semibold">{formatPrice(order.total)}</td>
             </tr>
-          ))}
+          ) : (
+            rows.map((order) => (
+              <tr key={order.id}>
+                <td className="font-semibold text-primary-dark">{order.id}</td>
+                <td className="text-muted">{formatDate(order.date)}</td>
+                <td>
+                  {order.customerName}
+                  <span className="ml-2 text-xs text-muted">{order.city}</span>
+                </td>
+                <td className="text-muted">{order.itemsSummary}</td>
+                <td>
+                  <StatusBadge status={order.status} />
+                </td>
+                <td className="text-right font-semibold">{formatPrice(order.total)}</td>
+              </tr>
+            ))
+          )}
         </tbody>
       </table>
     </div>

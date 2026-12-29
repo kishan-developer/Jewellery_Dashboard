@@ -23,56 +23,13 @@ export type ManagedCollectionItem = {
   isDatabaseBacked?: boolean;
 };
 
-const defaultCollections: ManagedCollectionItem[] = [
-  {
-    slug: "swarna",
-    name: "Swarna",
-    description: "Heirloom 22K gold pieces crafted for everyday grace and timeless bridal wear.",
-    images: ["/Signature_Collections_3.jpeg"],
-    featured: true,
-    active: true,
-  },
-  {
-    slug: "noor",
-    name: "Noor",
-    description: "Hand-worked filigree, delicate drops, and festive luminous gold silhouettes.",
-    images: ["/Signature_Collections_4.jpeg"],
-    featured: true,
-    active: true,
-  },
-  {
-    slug: "bridal-heritage",
-    name: "Bridal Heritage",
-    description: "Royal chokers, necklaces, and statement heirloom sets for wedding celebrations.",
-    images: ["/C_4.jpeg"],
-    featured: true,
-    active: true,
-  },
-  {
-    slug: "everyday-gold",
-    name: "Everyday Gold",
-    description: "Lightweight modern 18K & 22K rings, pendants, and daily-wear classics.",
-    images: ["/P1.jpeg"],
-    featured: false,
-    active: true,
-  },
-  {
-    slug: "festive-edition",
-    name: "Festive Edition",
-    description: "Curated festive releases accented with natural diamonds and gemstones.",
-    images: ["/P2.jpeg"],
-    featured: true,
-    active: true,
-  },
-];
-
 function loadSavedLocalCollections(): ManagedCollectionItem[] | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(LOCAL_COLLECTIONS_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    if (!Array.isArray(parsed)) return null;
     return parsed as ManagedCollectionItem[];
   } catch {
     return null;
@@ -101,7 +58,7 @@ export function CollectionsManager() {
   const allProducts = useManagedProducts();
   const editorRef = useRef<HTMLFormElement | null>(null);
 
-  const [list, setList] = useState<ManagedCollectionItem[]>(() => defaultCollections);
+  const [list, setList] = useState<ManagedCollectionItem[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden">("all");
 
@@ -142,12 +99,9 @@ export function CollectionsManager() {
         .then((res) => {
           if (!active) return;
           const items = (res.items ?? res.data ?? []) as Record<string, unknown>[];
-          if (items.length === 0) return;
 
-          const fallbackBySlug = new Map(defaultCollections.map((c) => [c.slug, c]));
           const mapped: ManagedCollectionItem[] = items.map((c) => {
             const colSlug = String(c.slug ?? "").toLowerCase().trim();
-            const fallback = fallbackBySlug.get(colSlug);
             const rawImages = Array.isArray(c.images)
               ? c.images.map((s) => resolveMediaUrl(String(s))).filter((s): s is string => Boolean(s))
               : [];
@@ -157,13 +111,13 @@ export function CollectionsManager() {
                 ? rawImages
                 : singleImage
                   ? [singleImage]
-                  : fallback?.images ?? ["/Signature_Collections_3.jpeg"];
+                  : ["/Signature_Collections_3.jpeg"];
 
             return {
               _id: c._id ? String(c._id) : undefined,
               slug: colSlug,
-              name: String(c.name ?? fallback?.name ?? colSlug),
-              description: String(c.description ?? fallback?.description ?? "Curated hallmarked jewellery collection"),
+              name: String(c.name ?? colSlug),
+              description: String(c.description ?? "Curated hallmarked jewellery collection"),
               images: resolvedImages,
               featured: c.isFeatured !== false,
               active: c.isActive !== false,

@@ -16,14 +16,12 @@ import {
 } from "@/lib/apiClient";
 import { adminScopedHref } from "@/lib/navigation";
 import { syncManagedProductsFromBackend, useManagedProducts } from "@/lib/productStore";
-import fallbackBanners from "@store/data/banners.json";
 import {
   defaultHomePageConfig,
   type HomePageConfig,
   type HomeSectionId,
   normalizeHomeConfig,
 } from "@store/lib/homeConfig";
-import { categories as fallbackStoreCategories } from "@store/lib/products";
 
 const inputCls =
   "mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-sm text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white";
@@ -50,11 +48,7 @@ export function HomeSectionsManager() {
   const [config, setConfig] = useState<HomePageConfig>(() => defaultHomePageConfig);
   const [library, setLibrary] = useState<string[]>([]);
   const [heroSlides, setHeroSlides] = useState<BannerSlide[]>([]);
-  const [liveCategories, setLiveCategories] = useState<QuickCategory[]>(() =>
-    fallbackStoreCategories
-      .filter((c, i, a) => a.findIndex((x) => x.slug === c.slug) === i)
-      .map((c) => ({ slug: c.slug, name: c.name, image: c.image })),
-  );
+  const [liveCategories, setLiveCategories] = useState<QuickCategory[]>([]);
   const [viewMode, setViewMode] = useState<"sections" | "images">("sections");
   const [selectedId, setSelectedId] = useState<HomeSectionId>("hero");
   const [loading, setLoading] = useState(true);
@@ -82,10 +76,7 @@ export function HomeSectionsManager() {
         }
 
         const rawSlides = (bannersData?.items ?? bannersData?.slides ?? []) as Record<string, unknown>[];
-        const loadedSlides =
-          rawSlides.length > 0
-            ? rawSlides.map((item, idx) => mapBannerSlide(item, idx))
-            : (fallbackBanners as BannerSlide[]);
+        const loadedSlides = rawSlides.map((item, idx) => mapBannerSlide(item, idx));
         setHeroSlides(loadedSlides);
 
         const uploadedUrls = (uploadData?.items ?? []).map((u) => resolveMediaUrl(u.url)).filter(Boolean);

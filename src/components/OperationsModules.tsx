@@ -3,14 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import { WeightInput } from "@/components/product-builder/WeightInput";
-import { orders as fallbackOrders } from "@/lib/analytics";
 import { ordersApi, procurementApi, useAuthSession, workshopApi } from "@/lib/apiClient";
-import {
-  exchangeRequestsData,
-  purchaseOrdersData,
-  repairOrdersData,
-  suppliersData,
-} from "@/lib/dashboardData";
 import { formatDate, formatNumber, formatPrice } from "@/lib/format";
 import { sanitizeWeightFloat } from "@/lib/jewelleryCosting";
 import initialGoldRates from "@store/data/gold-rates.json";
@@ -98,40 +91,9 @@ function mapReturnOrder(raw: Record<string, unknown>): ReturnOrderRow {
   };
 }
 
-function getFallbackReturns(): ReturnOrderRow[] {
-  return fallbackOrders
-    .filter((o) => o.status === "Returned" || o.status === "Cancelled")
-    .slice(0, 20)
-    .map((o) => {
-      const gst = Math.round((o.total * 3) / 103);
-      return {
-        _id: o.id,
-        id: o.id,
-        date: o.date,
-        customer: o.customer.name,
-        city: o.customer.city,
-        paymentMethod: "Razorpay",
-        paymentStatus: "Refunded",
-        status: o.status === "Cancelled" ? "Cancelled" : "Returned",
-        subtotal: o.total - gst,
-        gstTotal: gst,
-        total: o.total,
-        lines: o.lines.map((l) => ({
-          name: l.product.name,
-          sku: l.product.sku || l.product.id.toUpperCase(),
-          purity: l.product.metal || "22K",
-          netWeight: l.product.weightGrams ?? 5.0,
-          quantity: l.quantity,
-          lineTotal: l.product.price * l.quantity,
-        })),
-        isDatabaseBacked: false,
-      };
-    });
-}
-
 export function SalesReturnsView() {
   const auth = useAuthSession();
-  const [rows, setRows] = useState<ReturnOrderRow[]>(() => getFallbackReturns());
+  const [rows, setRows] = useState<ReturnOrderRow[]>([]);
   const [eligibleOrders, setEligibleOrders] = useState<
     { _id: string; invoiceNumber: string; customerName: string; status: string; grandTotal: number }[]
   >([]);
@@ -158,10 +120,7 @@ export function SalesReturnsView() {
   const [targetReason, setTargetReason] = useState("");
 
   const fetchReturns = useCallback(async () => {
-    if (!auth) {
-      setRows(getFallbackReturns());
-      return;
-    }
+    if (!auth) return;
     setLoading(true);
     try {
       const res = await ordersApi.list("?limit=100");
@@ -694,20 +653,8 @@ export function PurchaseOrdersView({ title = "Purchase Orders" }: { title?: stri
   const isRequestPage = title.toLowerCase().includes("request");
   const isHistoryPage = title.toLowerCase().includes("history");
 
-  const [pos, setPos] = useState<PoRow[]>(() =>
-    purchaseOrdersData.map((p) => ({
-      _id: "",
-      id: p.id,
-      kind: isRequestPage ? "request" : "order",
-      date: p.date,
-      supplier: p.supplier,
-      metal: p.metal,
-      weightGrams: 0,
-      amount: p.amount,
-      status: (PO_STATUSES.includes(p.status as PoStatus) ? p.status : "Approved") as PoStatus,
-    })),
-  );
-  const [supplierNames, setSupplierNames] = useState<string[]>(() => suppliersData.map((s) => s.name));
+  const [pos, setPos] = useState<PoRow[]>([]);
+  const [supplierNames, setSupplierNames] = useState<string[]>([]);
   const [showForm, setShowForm] = useState(!isHistoryPage);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
@@ -1225,9 +1172,7 @@ type SupplierRow = {
 
 export function SupplierManagementView() {
   const auth = useAuthSession();
-  const [suppliers, setSuppliers] = useState<SupplierRow[]>(() =>
-    suppliersData.map((s) => ({ _id: "", ...s, isActive: true })),
-  );
+  const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
@@ -1795,18 +1740,7 @@ const REPAIR_STATUSES: RepairStatus[] = ["Received", "In Workshop", "Ready for P
 
 export function RepairOrdersView({ title = "Repair Orders" }: { title?: string }) {
   const auth = useAuthSession();
-  const [repairs, setRepairs] = useState<RepairRow[]>(() =>
-    repairOrdersData.map((r) => ({
-      _id: "",
-      id: r.id,
-      customer: r.customer,
-      item: r.item,
-      goldsmith: r.goldsmith,
-      dueDate: r.dueDate,
-      estimate: r.estimate,
-      status: (REPAIR_STATUSES.includes(r.status as RepairStatus) ? r.status : "Received") as RepairStatus,
-    })),
-  );
+  const [repairs, setRepairs] = useState<RepairRow[]>([]);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [showForm, setShowForm] = useState(true);
 
@@ -2335,20 +2269,7 @@ const EXCHANGE_STATUSES: ExchangeStatus[] = ["Pending Assay", "Assay Verified", 
 
 export function ExchangeManagementView({ title = "Exchange Management" }: { title?: string }) {
   const auth = useAuthSession();
-  const [exchanges, setExchanges] = useState<ExchangeRow[]>(() =>
-    exchangeRequestsData.map((e) => ({
-      _id: "",
-      id: e.id,
-      date: e.date,
-      customer: e.customer,
-      oldGold: e.oldGold,
-      weightGrams: 0,
-      purity: "22K",
-      evaluatedValue: e.evaluatedValue,
-      newOrder: e.newOrder,
-      status: (EXCHANGE_STATUSES.includes(e.status as ExchangeStatus) ? e.status : "Pending Assay") as ExchangeStatus,
-    })),
-  );
+  const [exchanges, setExchanges] = useState<ExchangeRow[]>([]);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [showForm, setShowForm] = useState(true);
 

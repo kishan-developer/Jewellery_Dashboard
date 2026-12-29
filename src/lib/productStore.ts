@@ -6,10 +6,7 @@ import {
   setProductsSyncing,
 } from "@/store/slices/productsSlice";
 import { dashboardStore, useDashboardSelector } from "@/store/store";
-import { productSales } from "@/lib/analytics";
 import { branchesApi, inventoryApi, isAuthenticated, productsApi } from "@/lib/apiClient";
-import { branchesData, stockRecords } from "@/lib/dashboardData";
-import initialGoldRates from "@store/data/gold-rates.json";
 import {
   calculateJewelleryPrice,
   type GoldRatesInput,
@@ -104,82 +101,7 @@ export type ManagedProduct = Omit<Product, "variants"> & {
 
 export const MANAGED_PRODUCTS_STORAGE_KEY = "dj-dashboard-products-v2";
 
-const categoryDefaults: Record<CategorySlug, { collection: string; occasion: string; size: string }> = {
-  rings: { collection: "Swarna", occasion: "Daily Wear", size: "Indian Size 14 (Adjustable)" },
-  necklaces: { collection: "Swarna", occasion: "Wedding & Bridal", size: "Length 42–45 cm" },
-  earrings: { collection: "Noor", occasion: "Festive", size: "Standard Drop / Stud" },
-  bracelets: { collection: "Swarna", occasion: "Gifting", size: "Inner Diameter 58 mm / 17.5 cm" },
-  pendants: { collection: "Everyday Gold", occasion: "Daily Wear", size: "16 mm Pendant" },
-  bangles: { collection: "Bridal Heritage", occasion: "Wedding & Bridal", size: "Size 2-4 (57 mm)" },
-  mangalsutra: { collection: "Swarna", occasion: "Daily Wear", size: "Length 44 cm" },
-  chains: { collection: "Everyday Gold", occasion: "Daily Wear", size: "Length 50 cm" },
-};
-
-const purityFromMetal = (metal: string) => {
-  if (metal.includes("24K")) return 99.9;
-  if (metal.includes("22K")) return 91.6;
-  if (metal.includes("18K")) return 75.0;
-  if (metal.includes("14K")) return 58.5;
-  return 99.9;
-};
-
-export const defaultManagedProducts: ManagedProduct[] = productSales.map(({ product, units }, index) => {
-  const stock = stockRecords.find((r) => r.productName === product.name);
-  const categoryImg = getCategory(product.category)?.image;
-  const primaryImg = product.image ?? categoryImg ?? "/categorys/Ring.jpeg";
-  const secondaryImgs = [categoryImg, "/categorys/Necklaces.jpeg", "/categorys/Earrings.jpeg"]
-    .filter((img): img is string => Boolean(img) && img !== primaryImg)
-    .slice(0, 1);
-
-  const defaults = categoryDefaults[product.category] ?? categoryDefaults.rings;
-  const netWt = product.weightGrams ?? stock?.netWeightGrams ?? 5.2;
-  const carat = product.carat ?? inferCaratFromMetal(product.metal);
-  const makingPct = product.makingChargePercent ?? 12;
-  const { totalPrice } = calculateJewelleryPrice({
-    carat,
-    weightGrams: netWt,
-    rates: initialGoldRates as GoldRatesInput,
-    makingChargePercent: makingPct,
-    stoneCharges: 0,
-    gstPercent: 3,
-  });
-  const compareAtPrice =
-    product.compareAtPrice && product.compareAtPrice > product.price && product.price > 0
-      ? Math.round(totalPrice * (product.compareAtPrice / product.price))
-      : undefined;
-
-  return {
-    ...product,
-    price: totalPrice,
-    compareAtPrice,
-    carat: carat as 24 | 22 | 18 | 14,
-    weightGrams: netWt,
-    image: primaryImg,
-    images: [primaryImg, ...secondaryImgs],
-    sku: stock?.sku ?? `DJ-${product.category.slice(0, 3).toUpperCase()}-${101 + index}`,
-    huid: `HUID${String(84210 + index * 37).slice(0, 6)}`,
-    grossWeightGrams: Number((netWt + 0.35).toFixed(2)),
-    netWeightGrams: netWt,
-    purityPercentage: purityFromMetal(product.metal),
-    makingChargePercent: makingPct,
-    stoneCharges: 0,
-    gstPercent: 3,
-    stockQty: stock?.quantity ?? 5,
-    reorderLevel: stock?.reorderLevel ?? 3,
-    branch: stock?.branch ?? branchesData[0].name,
-    warehouse: stock?.warehouse ?? "Hazratganj Main Vault",
-    collection: defaults.collection,
-    occasion: defaults.occasion,
-    sizeOrLength: defaults.size,
-    bisHallmarked: true,
-    isFeatured: Boolean(product.isBestseller),
-    status: (stock?.quantity ?? 5) > 0 ? "Published" : "Out of Stock",
-    tags: [product.metal.split(" ")[0], product.category, product.isBestseller ? "Bestseller" : "Handcrafted"],
-    units,
-    variants: undefined,
-    updatedAt: "2026-12-01",
-  };
-});
+export const defaultManagedProducts: ManagedProduct[] = [];
 
 export const categoryOptions: { slug: CategorySlug; label: string }[] = [
   { slug: "rings", label: "Rings" },
@@ -536,7 +458,7 @@ export function mapBackendProductToManaged(
   const warehouseId = whObj ? String(whObj._id ?? "") : typeof firstStock?.warehouse === "string" ? firstStock.warehouse : undefined;
   const warehouseName = whObj ? String(whObj.name ?? "Hazratganj Main Vault") : "Hazratganj Main Vault";
   const branchId = String(firstStock?.branch ?? "");
-  const branchName = branchMap.get(branchId) ?? branchesData[0].name;
+  const branchName = branchMap.get(branchId) ?? "Main Branch";
 
   const isActive = raw.isActive !== false;
   const status: ProductStatus = !isActive ? "Draft" : stockQty > 0 ? "Published" : "Out of Stock";
