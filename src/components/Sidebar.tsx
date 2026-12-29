@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { authApi, useAuthSession } from "@/lib/apiClient";
+import { authApi, settingsApi, useAuthSession } from "@/lib/apiClient";
 import { adminScopedHref, icons, parseAdminScopedPath } from "@/lib/navigation";
 import { setSidebarCollapsed, useRole, useSidebarCollapsed } from "@/lib/session";
 import { site } from "@store/lib/site";
@@ -39,6 +39,8 @@ export function Sidebar() {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
   const hideWhenCollapsed = collapsed ? "lg:hidden" : "";
 
   // Close mobile/tablet drawer on route change
@@ -72,6 +74,21 @@ export function Sidebar() {
     await authApi.logout();
     setSigningOut(false);
     router.replace("/login");
+  };
+
+  const handleClearCache = async () => {
+    setClearingCache(true);
+    setCacheNotice(null);
+    try {
+      const res = await settingsApi.clearCache();
+      router.refresh();
+      setCacheNotice(`Cleared (${res.clearedKeys})`);
+    } catch {
+      setCacheNotice("Failed");
+    } finally {
+      setClearingCache(false);
+      window.setTimeout(() => setCacheNotice(null), 3500);
+    }
   };
 
   const displayName = auth?.user.name || role.label;
@@ -121,6 +138,7 @@ export function Sidebar() {
                       <li key={item.label}>
                         <Link
                           href={adminScopedHref(item.href, adminId)}
+                          prefetch={false}
                           onClick={() => setDrawerOpen(false)}
                           aria-current={active ? "page" : undefined}
                           className={`flex min-h-9 items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px] transition-colors ${
@@ -159,6 +177,21 @@ export function Sidebar() {
             {displayEmail && <p className="truncate text-[10px] text-white/45">{displayEmail}</p>}
           </div>
         </div>
+
+        {role.id === "admin" && (
+          <button
+            type="button"
+            disabled={clearingCache}
+            onClick={() => void handleClearCache()}
+            title="Clear server & app cache"
+            className="mt-2 flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-gold-light/30 bg-white/5 px-3 py-2 text-xs font-semibold text-gold-light transition-colors hover:bg-gold-light/15 disabled:opacity-50"
+          >
+            <Icon path="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" size={14} />
+            <span className={isDrawer ? "" : hideWhenCollapsed}>
+              {clearingCache ? "Clearing cache…" : cacheNotice ? `Cache ${cacheNotice}` : "Clear Cache"}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

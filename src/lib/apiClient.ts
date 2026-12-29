@@ -484,6 +484,19 @@ export const settingsApi = {
   getNavigation: () => apiRequest<{ items?: StoreNavMenuItem[] | null }>("/settings/navigation", { auth: false }),
   updateNavigation: (items: StoreNavMenuItem[]) =>
     apiRequest<{ items?: StoreNavMenuItem[] }>("/settings/navigation", { method: "PUT", body: { items } }),
+  clearCache: async () => {
+    const res = await apiRequest<{ clearedKeys: number; clearedAt: string }>("/settings/cache/clear", {
+      method: "POST",
+    });
+    dashboardStore.dispatch(dashboardApiSlice.util.resetApiState());
+    if (typeof window !== "undefined" && "caches" in window) {
+      try {
+        const names = await window.caches.keys();
+        await Promise.all(names.map((name) => window.caches.delete(name)));
+      } catch {}
+    }
+    return res;
+  },
 };
 
 export const paymentsApi = {

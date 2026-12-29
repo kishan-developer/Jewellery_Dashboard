@@ -181,7 +181,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <main className="min-w-0 flex-1 overflow-x-clip px-3 py-4 sm:px-5 sm:py-6 lg:p-8">
           {allowed ? (
-            children
+            <div key={pathname}>{children}</div>
           ) : (
             <div className="mx-auto mt-16 max-w-md rounded-2xl border border-line bg-white p-8 text-center shadow-sm">
               <p className="text-xs font-semibold tracking-widest text-rose-600 uppercase">403 · Access Restricted</p>

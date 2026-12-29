@@ -2314,6 +2314,7 @@ export function SettingsFormView({
   const [razorpaySecretSet, setRazorpaySecretSet] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testingRazorpay, setTestingRazorpay] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -2440,6 +2441,29 @@ export function SettingsFormView({
     }
   };
 
+  const handleClearAllCache = async () => {
+    if (!auth) {
+      setNotice({ tone: "error", text: "Please sign in as Admin to clear server cache." });
+      return;
+    }
+    setClearingCache(true);
+    setNotice(null);
+    try {
+      const res = await settingsApi.clearCache();
+      setNotice({
+        tone: "success",
+        text: `Cleared backend cache (${res.clearedKeys} key(s)) and dashboard API state cache ✓`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not clear cache.",
+      });
+    } finally {
+      setClearingCache(false);
+    }
+  };
+
   const keyIdDraft = (values.razorpayKeyId ?? "").trim();
   const keyModeLabel = keyIdDraft.startsWith("rzp_live_")
     ? "Live Mode"
@@ -2479,6 +2503,27 @@ export function SettingsFormView({
               className="rounded-xl border border-[#D4AF37]/60 bg-white px-3.5 py-2 text-xs font-semibold text-[#7F5416] hover:bg-[#FAF7F0] disabled:opacity-50"
             >
               {testingRazorpay ? "Testing..." : "Test Razorpay Connection"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {kind === "backup" && (
+        <div className="card mb-4 max-w-3xl border border-[#D4AF37]/40 bg-[#FCFBF7]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-[#0A0A0A]">Application &amp; API Cache</h2>
+              <p className="mt-1 text-xs text-muted">
+                Clear the Express backend in-memory TTL cache (rates, banners, categories, settings) and Dashboard RTK Query client cache immediately.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={clearingCache}
+              onClick={() => void handleClearAllCache()}
+              className="rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-black disabled:opacity-50"
+            >
+              {clearingCache ? "Clearing Cache…" : "Clear Cache"}
             </button>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { orders } from "@/lib/analytics";
 import { authApi, customerApi, ordersApi, useAuthSession, workshopApi } from "@/lib/apiClient";
+import { adminScopedHref } from "@/lib/navigation";
 import { goldSchemeData, metalRatesData } from "@/lib/dashboardData";
 import { formatDate, formatPrice } from "@/lib/format";
 import { products } from "@store/lib/products";
@@ -81,7 +82,7 @@ export function CustomerDashboardView() {
             />
           </div>
           <Link
-            href="/gold-saving-scheme"
+            href={adminScopedHref("/gold-saving-scheme", auth?.user._id)}
             className="mt-4 inline-block text-xs font-semibold text-primary-dark underline underline-offset-4"
           >
             View scheme schedule

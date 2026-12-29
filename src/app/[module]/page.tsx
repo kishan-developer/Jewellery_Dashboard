@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { moduleRenderers } from "@/components/moduleRegistry";
 import { plannedModules } from "@/lib/navigation";
 
@@ -16,7 +15,7 @@ export const metadata: Metadata = {
   title: "Workspace",
 };
 
-async function ResolvedModule({ params }: Pick<Props, "params">) {
+export default async function ModulePage({ params }: Props) {
   const slug = (await params).module;
   const planned = findModule(slug);
   if (!planned) notFound();
@@ -24,13 +23,5 @@ async function ResolvedModule({ params }: Pick<Props, "params">) {
   const render = moduleRenderers[slug];
   if (!render) notFound();
 
-  return <>{render()}</>;
-}
-
-export default function ModulePage({ params }: Props) {
-  return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
-      <ResolvedModule params={params} />
-    </Suspense>
-  );
+  return <div key={slug}>{render()}</div>;
 }

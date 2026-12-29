@@ -13,6 +13,7 @@ import {
   uploadsApi,
   useAuthSession,
 } from "@/lib/apiClient";
+import { adminScopedHref } from "@/lib/navigation";
 import { syncManagedProductsFromBackend, useManagedProducts } from "@/lib/productStore";
 import fallbackBanners from "@store/data/banners.json";
 import {
@@ -369,7 +370,10 @@ export function HomeSectionsManager() {
                 <h2 className="text-sm font-bold text-[#0A0A0A]">Section 1 — Hero Banner Carousel Images ({heroSlides.length})</h2>
                 <p className="text-xs text-[#786D5E]">Update hero images directly here or open Home Banners for headlines &amp; gradients</p>
               </div>
-              <Link href="/home-banners" className="rounded-xl border border-[#E5DEC9] px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]">
+              <Link
+                href={adminScopedHref("/home-banners", auth?.user._id)}
+                className="rounded-xl border border-[#E5DEC9] px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
+              >
                 Full Hero Studio →
               </Link>
             </div>
@@ -393,7 +397,10 @@ export function HomeSectionsManager() {
                 <h2 className="text-sm font-bold text-[#0A0A0A]">Section 2 &amp; 3 — Category Strip &amp; Grid Images ({liveCategories.length})</h2>
                 <p className="text-xs text-[#786D5E]">Used in Quick Category Strip, Shop by Category Grid &amp; View All thumbnails</p>
               </div>
-              <Link href="/categories" className="rounded-xl border border-[#E5DEC9] px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]">
+              <Link
+                href={adminScopedHref("/categories", auth?.user._id)}
+                className="rounded-xl border border-[#E5DEC9] px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
+              >
                 Manage Full Categories →
               </Link>
             </div>
@@ -621,13 +628,16 @@ export function HomeSectionsManager() {
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3.5">
                   <p className="text-xs text-[#4B4236]">
                     Update hero banner images inline below, or open{" "}
-                    <Link href="/home-banners" className="font-semibold text-[#7F5416] underline">
+                    <Link
+                      href={adminScopedHref("/home-banners", auth?.user._id)}
+                      className="font-semibold text-[#7F5416] underline"
+                    >
                       Home Banners Studio
                     </Link>{" "}
                     to edit slide text, CTAs &amp; order.
                   </p>
                   <Link
-                    href="/home-banners"
+                    href={adminScopedHref("/home-banners", auth?.user._id)}
                     className="rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37]"
                   >
                     Open Hero Studio →
@@ -655,7 +665,7 @@ export function HomeSectionsManager() {
                     Update category circle photos right here, or edit titles &amp; multi-image galleries in Categories.
                   </p>
                   <Link
-                    href="/categories"
+                    href={adminScopedHref("/categories", auth?.user._id)}
                     className="rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37]"
                   >
                     Full Category Manager →
