@@ -38,7 +38,7 @@ export function CustomerDashboardView() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="My Orders" value={`${orderCount}`} hint="all BIS hallmarked" />
         <StatCard label="Gold Scheme Saved" value={`${gramsSaved} g`} hint={`${goldSchemeData.paidInstallments}/${goldSchemeData.totalInstallments} months paid`} />
-        <StatCard label="Lucknow 22K Rate" value={formatPrice(metalRatesData.gold22kPer10g)} hint="per 10 grams today" />
+        <StatCard label="Live 22K Rate" value={formatPrice(metalRatesData.gold22kPer10g)} hint="per 10 grams today" />
         <StatCard label="Wishlist Items" value={`${wishlistCount} designs`} hint="saved for later" />
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
@@ -96,13 +96,12 @@ export function CustomerDashboardView() {
 export function CustomerProfileView({ mode }: { mode: "profile" | "address" }) {
   const auth = useAuthSession();
   const [saved, setSaved] = useState(false);
-  const [fullName, setFullName] = useState(auth?.user.name ?? "Aarav Shah");
-  const [phone, setPhone] = useState(auth?.user.phone ?? "+91 98201 44512");
+  const [fullName, setFullName] = useState(auth?.user.name ?? "");
+  const [phone, setPhone] = useState(auth?.user.phone ?? "");
 
-  const [addresses, setAddresses] = useState([
-    { _id: "", label: "Home (Default)", line: "B-14 Nirala Nagar, Near Ramakrishna Math, Lucknow 226020", phone: "+91 98201 44512" },
-    { _id: "", label: "Office", line: "5th Floor, Summit Building, Vibhuti Khand, Gomti Nagar, Lucknow 226010", phone: "+91 98201 44512" },
-  ]);
+  const [addresses, setAddresses] = useState<
+    { _id: string; label: string; line: string; phone: string }[]
+  >([]);
   const [addrLabel, setAddrLabel] = useState("");
   const [addrLine, setAddrLine] = useState("");
   const [addrPhone, setAddrPhone] = useState("");
@@ -126,8 +125,15 @@ export function CustomerProfileView({ mode }: { mode: "profile" | "address" }) {
         })
         .catch(() => {});
     } else {
-      setFullName(auth.user.name);
-      if (auth.user.phone) setPhone(auth.user.phone);
+      let active = true;
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setFullName(auth.user.name);
+        if (auth.user.phone) setPhone(auth.user.phone);
+      });
+      return () => {
+        active = false;
+      };
     }
   }, [auth, mode]);
 
@@ -253,7 +259,7 @@ export function CustomerProfileView({ mode }: { mode: "profile" | "address" }) {
           </label>
           <label className="text-xs font-medium text-muted uppercase">
             Preferred Showroom
-            <input defaultValue="Hazratganj Flagship, Lucknow" className="mt-1.5 h-10 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm text-ink" />
+            <input defaultValue="Main Showroom" className="mt-1.5 h-10 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm text-ink" />
           </label>
         </div>
         <div className="mt-5 flex items-center justify-end gap-3">
@@ -375,7 +381,7 @@ export function CustomJewelleryView() {
 
   return (
     <>
-      <PageHeader title="Custom Jewellery Requests" subtitle="Commission bespoke gold pieces handcrafted by our Lucknow master karigars" />
+      <PageHeader title="Custom Jewellery Requests" subtitle="Commission bespoke gold pieces handcrafted by our master karigars" />
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -508,7 +514,7 @@ export function CustomerOrdersView({ mode }: { mode: "orders" | "tracking" | "hi
     <>
       <PageHeader title={titleMap.title} subtitle={titleMap.subtitle} />
       {mode === "tracking" && rows[0] && (
-        <Card title={`Tracking Order ${rows[0].id}`} subtitle="Insured Sequel Logistics · Hazratganj Vault → Lucknow" className="mb-4">
+        <Card title={`Tracking Order ${rows[0].id}`} subtitle="Insured Sequel Logistics" className="mb-4">
           <div className="grid gap-3 sm:grid-cols-4">
             {["Order Confirmed", "BIS Hallmarked", "Insured Dispatch", "Delivered"].map((step, i) => (
               <div key={step} className={`rounded-xl border p-3 text-center text-xs ${i < 3 ? "border-primary bg-tint/60 font-semibold text-primary-dark" : "border-line text-muted"}`}>
@@ -670,7 +676,7 @@ export function GoldSavingSchemeView({ mode }: { mode: "overview" | "installment
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Monthly Plan" value={formatPrice(scheme.monthlyAmount)} hint="11 months + 1 month bonus" />
         <StatCard label="Paid So Far" value={formatPrice(scheme.paidInstallments * scheme.monthlyAmount)} hint={`${scheme.paidInstallments} of ${scheme.totalInstallments} paid`} />
-        <StatCard label="Locked 22K Gold" value={`${scheme.accumulatedGrams22k} g`} hint="at monthly Lucknow rates" />
+        <StatCard label="Locked 22K Gold" value={`${scheme.accumulatedGrams22k} g`} hint="at monthly bullion rates" />
         <StatCard label="Store Bonus" value={formatPrice(scheme.bonusAmount)} hint="unlocked on maturity" />
       </div>
       <section className="card mt-4">

@@ -1587,7 +1587,7 @@ export function HomeSectionsManager() {
                             {
                               id: `t-${Date.now()}`,
                               name: "Customer Name",
-                              location: "Lucknow",
+                              location: "Verified Buyer",
                               quote: "Beautiful finishing and certified hallmark quality.",
                               productSlug: "aria-classic-gold-band",
                               rating: 5,

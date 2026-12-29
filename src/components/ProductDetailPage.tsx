@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import { isAuthenticated, productsApi, reviewsApi, useAuthSession, type AdminReviewItem } from "@/lib/apiClient";
+import {
+  isAuthenticated,
+  productsApi,
+  resolveMediaUrl,
+  reviewsApi,
+  useAuthSession,
+  type AdminReviewItem,
+} from "@/lib/apiClient";
 import { adminScopedHref } from "@/lib/navigation";
 import { formatCompact, formatDate, formatPercent, formatPrice } from "@/lib/format";
 import { calcJewelleryCosting } from "@/lib/jewelleryCosting";
@@ -249,6 +256,27 @@ export function ProductDetailPageView({ id }: { id: string }) {
               ))}
             </div>
           )}
+
+          {product.videos && product.videos.length > 0 && (
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="mb-2.5 text-xs font-semibold tracking-wider text-muted uppercase">
+                Product Videos ({product.videos.length})
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                {product.videos.map((src, idx) => (
+                  <div key={`${src.slice(0, 40)}-${idx}`} className="overflow-hidden rounded-xl border border-line bg-black">
+                    <video
+                      src={resolveMediaUrl(src)}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="aspect-video w-full object-contain"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
 
         {/* Details & Breakdown */}
@@ -457,7 +485,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
           )}
 
           <div className="grid gap-5 md:grid-cols-2">
-            <Card title="Bullion Price Composition" subtitle="Based on Lucknow live 24K benchmark">
+            <Card title="Bullion Price Composition" subtitle="Based on live 24K benchmark">
               <dl className="space-y-2.5 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-muted">Est. Metal Value</dt>

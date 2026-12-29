@@ -269,6 +269,9 @@ export function mapBackendProductToManaged(
   const images = Array.isArray(raw.images)
     ? raw.images.map((item) => String(item)).filter(Boolean)
     : [];
+  const videos = Array.isArray(raw.videos)
+    ? raw.videos.map((item) => String(item)).filter(Boolean)
+    : [];
   const primaryImg = images[0] ?? getCategory(category)?.image ?? "/categorys/Ring.jpeg";
 
   const priceObj = raw.price && typeof raw.price === "object" ? (raw.price as Record<string, unknown>) : null;
@@ -449,16 +452,33 @@ export function mapBackendProductToManaged(
     rawVariants && rawVariants.length > 0
       ? rawVariants.reduce((sum, v) => sum + (v.available ? v.stockQty : 0), 0)
       : 0;
-  const stockQty = matchingStocks.length > 0 ? stockSumFromLedger : stockSumFromVariants;
+  const stockQty =
+    matchingStocks.length > 0
+      ? stockSumFromLedger
+      : raw.stockQty != null
+        ? Math.max(0, Math.round(Number(raw.stockQty)))
+        : stockSumFromVariants;
 
   const firstStock = matchingStocks[0];
   const whObj = firstStock?.warehouse && typeof firstStock.warehouse === "object"
     ? (firstStock.warehouse as Record<string, unknown>)
     : null;
-  const warehouseId = whObj ? String(whObj._id ?? "") : typeof firstStock?.warehouse === "string" ? firstStock.warehouse : undefined;
-  const warehouseName = whObj ? String(whObj.name ?? "Hazratganj Main Vault") : "Hazratganj Main Vault";
+  const warehouseId = whObj
+    ? String(whObj._id ?? "")
+    : typeof firstStock?.warehouse === "string"
+      ? firstStock.warehouse
+      : typeof raw.warehouseId === "string"
+        ? raw.warehouseId
+        : undefined;
+  const warehouseName = whObj
+    ? String(whObj.name ?? "Main Vault")
+    : typeof raw.warehouseName === "string" && raw.warehouseName
+      ? raw.warehouseName
+      : "Main Vault";
   const branchId = String(firstStock?.branch ?? "");
-  const branchName = branchMap.get(branchId) ?? "Main Branch";
+  const branchName =
+    branchMap.get(branchId) ??
+    (typeof raw.branchName === "string" && raw.branchName ? raw.branchName : "Main Branch");
 
   const isActive = raw.isActive !== false;
   const status: ProductStatus = !isActive ? "Draft" : stockQty > 0 ? "Published" : "Out of Stock";
@@ -485,6 +505,7 @@ export function mapBackendProductToManaged(
     compareAtPrice: compareAt > totalPrice ? Math.round(compareAt) : undefined,
     image: primaryImg,
     images: images.length > 0 ? images : [primaryImg],
+    videos,
     description: String(raw.description ?? "Handcrafted BIS hallmarked jewellery."),
     details: Array.isArray(raw.details) ? raw.details.map((d) => String(d)) : [],
     rating: Number(raw.rating ?? 5),

@@ -60,7 +60,7 @@ export function OverviewHeaderAndCards({ overview }: { overview?: LiveOverviewPa
 
   const [fetchedOverview, setFetchedOverview] = useState<LiveOverviewPayload | null>(null);
   const [rates, setRates] = useState({
-    city: storeSettings.city || "Lucknow",
+    city: storeSettings.city || "",
     gold24kPer10g: 0,
     gold18kPer10g: 0,
     gold14kPer10g: 0,
@@ -111,7 +111,7 @@ export function OverviewHeaderAndCards({ overview }: { overview?: LiveOverviewPa
     <>
       <PageHeader
         title="Overview"
-        subtitle={`${storeSettings.brandName} · ${storeSettings.city} live operations & storefront metrics`}
+        subtitle={`${storeSettings.brandName}${storeSettings.city ? ` · ${storeSettings.city}` : ""} · live operations & storefront metrics`}
         badge="Live MongoDB"
         actions={
           <div className="flex flex-wrap gap-2">

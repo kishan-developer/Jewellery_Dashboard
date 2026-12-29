@@ -532,7 +532,7 @@ export function AdvancedSpecsSection({
               type="text"
               value={tagsText}
               onChange={(e) => onFieldChange("tagsText", e.target.value)}
-              placeholder="22K, Bridal, Filigree, Lucknow"
+              placeholder="22K, Bridal, Filigree, Heritage"
               className={builderInputCls}
             />
           </label>

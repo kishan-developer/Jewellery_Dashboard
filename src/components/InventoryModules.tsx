@@ -691,7 +691,7 @@ export function PhysicalStockAuditView() {
     }));
     if (auth) {
       try {
-        const created = await inventoryApi.createAudit({ warehouseName: "Hazratganj & Gomti Nagar", items });
+        const created = await inventoryApi.createAudit({ warehouseName: "Main Showroom Vault", items });
         setPastAudits((prev) => [
           {
             id: String(created.auditCode ?? "AUD-NEW"),
@@ -726,7 +726,7 @@ export function PhysicalStockAuditView() {
       />
       {savedMsg && <p className="mb-3 rounded-xl bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">{savedMsg}</p>}
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="SKUs Audited" value={`${sample.length}`} hint="Hazratganj & Gomti Nagar" />
+        <StatCard label="SKUs Audited" value={`${sample.length}`} hint="Main Showroom Vault" />
         <StatCard label="Matched" value={`${sample.length - discrepancies}`} hint="zero variance" />
         <StatCard label="Discrepancies" value={`${discrepancies}`} hint="flagged for recount" />
       </div>
@@ -995,7 +995,7 @@ export function StockRequestsView() {
       } catch {}
     }
     setRequests((prev) => [
-      { _id: mongoId, id: code, branch: "Hazratganj Flagship", item: itemName.trim(), qty, requestedBy: auth?.user.name ?? "Staff", status: "Pending" },
+      { _id: mongoId, id: code, branch: "Main Showroom", item: itemName.trim(), qty, requestedBy: auth?.user.name ?? "Staff", status: "Pending" },
       ...prev,
     ]);
     setItemName("");

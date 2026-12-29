@@ -161,7 +161,7 @@ function mapApiOrder(raw: Record<string, unknown>): ManagedOrderRow {
     customerName: String(raw.customerName ?? "Customer"),
     customerEmail: raw.customerEmail ? String(raw.customerEmail) : undefined,
     customerPhone: raw.customerPhone ? String(raw.customerPhone) : undefined,
-    customerCity: String(raw.customerCity ?? "Lucknow"),
+    customerCity: String(raw.customerCity ?? ""),
     shippingAddress: raw.shippingAddress ? String(raw.shippingAddress) : undefined,
     branchName: branchObj?.name ? String(branchObj.name) : undefined,
     warehouseName: whObj?.name ? String(whObj.name) : undefined,
@@ -251,7 +251,7 @@ export function OrdersManager() {
   const [cCustomerName, setCCustomerName] = useState("");
   const [cCustomerPhone, setCCustomerPhone] = useState("");
   const [cCustomerEmail, setCCustomerEmail] = useState("");
-  const [cCustomerCity, setCCustomerCity] = useState("Lucknow");
+  const [cCustomerCity, setCCustomerCity] = useState("");
   const [cShippingAddress, setCShippingAddress] = useState("");
   const [cPaymentMethod, setCPaymentMethod] = useState<PaymentMethod>("Cash");
   const [cPaymentStatus, setCPaymentStatus] = useState<"Paid" | "Pending">("Paid");
@@ -449,7 +449,7 @@ export function OrdersManager() {
       const payload: Record<string, unknown> = {
         channel: "online",
         customerName: cCustomerName.trim(),
-        customerCity: cCustomerCity.trim() || "Lucknow",
+        customerCity: cCustomerCity.trim(),
         paymentMethod: cPaymentMethod,
         paymentStatus: cPaymentStatus,
         items: validItems.map((i) => ({ product: i.productId, quantity: i.quantity })),
@@ -748,9 +748,21 @@ export function OrdersManager() {
             <h1 class="brand-name">${escapeHtml(companyProfile.brandName)}</h1>
             <div class="brand-sub">BIS Hallmarked Gold &amp; Certified Diamond Jewellery</div>
             <div class="brand-meta">
-              ${escapeHtml(companyProfile.address)}<br/>
-              Phone: ${escapeHtml(companyProfile.phone)} · Email: ${escapeHtml(companyProfile.email)}<br/>
-              <strong>GSTIN:</strong> ${escapeHtml(companyProfile.gstin)} (State Code: ${escapeHtml(companyProfile.stateCode)}) · <strong>BIS Reg:</strong> ${escapeHtml(companyProfile.bisRegistration)}
+              ${companyProfile.address ? `${escapeHtml(companyProfile.address)}<br/>` : companyProfile.city ? `${escapeHtml(companyProfile.city)}<br/>` : ""}
+              ${[
+                companyProfile.phone ? `Phone: ${escapeHtml(companyProfile.phone)}` : "",
+                companyProfile.email ? `Email: ${escapeHtml(companyProfile.email)}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}${companyProfile.phone || companyProfile.email ? "<br/>" : ""}
+              ${[
+                companyProfile.gstin
+                  ? `<strong>GSTIN:</strong> ${escapeHtml(companyProfile.gstin)}${companyProfile.stateCode ? ` (State Code: ${escapeHtml(companyProfile.stateCode)})` : ""}`
+                  : "",
+                companyProfile.bisRegistration ? `<strong>BIS Reg:</strong> ${escapeHtml(companyProfile.bisRegistration)}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </div>
           </div>
         </div>
@@ -805,7 +817,7 @@ export function OrdersManager() {
           <div style="font-weight:700;color:#0A0A0A">${escapeHtml(inrAmountInWords(order.grandTotal))}</div>
           <div style="margin-top:10px;padding-top:8px;border-top:1px solid #EFE9DA;font-size:11px;color:#5C5245">
             <strong>Purity &amp; Exchange Declaration:</strong><br/>
-            All gold articles carry verified BIS Hallmark purity marks. Total Qty: ${totalQty} pc(s) · Net Weight: ${totalNetWeight.toFixed(3).replace(/\.?0+$/, "")} g. Subject to Lucknow jurisdiction.
+            All gold articles carry verified BIS Hallmark purity marks. Total Qty: ${totalQty} pc(s) · Net Weight: ${totalNetWeight.toFixed(3).replace(/\.?0+$/, "")} g.${companyProfile.city ? ` Subject to ${escapeHtml(companyProfile.city)} jurisdiction.` : ""}
           </div>
         </div>
         <div class="totals-box">
@@ -1623,7 +1635,7 @@ export function OrdersManager() {
                   type="text"
                   value={cCustomerCity}
                   onChange={(e) => setCCustomerCity(e.target.value)}
-                  placeholder="Lucknow"
+                  placeholder="City"
                   className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
                 />
               </label>

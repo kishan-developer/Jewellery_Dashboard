@@ -14,6 +14,7 @@ import {
 } from "@/components/product-builder/CollapsibleSection";
 import { PricingCalculatorSection } from "@/components/product-builder/PricingCalculatorSection";
 import { ProductImagesEditor } from "@/components/product-builder/ProductImagesEditor";
+import { ProductVideosEditor } from "@/components/product-builder/ProductVideosEditor";
 import { StickyProductSummary } from "@/components/product-builder/StickyProductSummary";
 import { Badge, PageHeader } from "@/components/ui";
 import { FormattedProductDescription } from "@store/components/FormattedProductDescription";
@@ -115,6 +116,7 @@ type FormValues = {
   details: string[];
   tagsText: string;
   images: string[];
+  videos: string[];
   bisHallmarked: boolean;
   isNew: boolean;
   isBestseller: boolean;
@@ -198,6 +200,7 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
       details: existing.details.length ? [...existing.details] : ["BIS hallmarked"],
       tagsText: existing.tags.join(", "),
       images: existing.images.length ? [...existing.images] : existing.image ? [existing.image] : [],
+      videos: existing.videos?.length ? [...existing.videos] : [],
       bisHallmarked: existing.bisHallmarked,
       isNew: Boolean(existing.isNew),
       isBestseller: Boolean(existing.isBestseller),
@@ -288,13 +291,14 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     stockQty: "10",
     reorderLevel: "2",
     branch: "Main Branch",
-    warehouse: "Hazratganj Main Vault",
+    warehouse: "Main Vault",
     warehouseId: "",
     status: "Published",
     description: "",
     details: [],
     tagsText: "",
     images: [],
+    videos: [],
     bisHallmarked: true,
     isNew: false,
     isBestseller: false,
@@ -493,7 +497,7 @@ function makeFullSampleValues(nextIndex = 13): FormValues {
     stockQty: "20",
     reorderLevel: "3",
     branch: "Main Branch",
-    warehouse: "Hazratganj Main Vault",
+    warehouse: "Main Vault",
     warehouseId: "",
     status: "Published",
     description:
@@ -506,6 +510,7 @@ function makeFullSampleValues(nextIndex = 13): FormValues {
     ],
     tagsText: "18K, Rose Gold, Diamond, Emerald, Hallmarked, Bestseller",
     images: ["/P1.jpeg", "/P2.jpeg"],
+    videos: [],
     bisHallmarked: true,
     isNew: true,
     isBestseller: true,
@@ -571,11 +576,13 @@ function ProductEditorForm({
   const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
 
   const [isUploadingImages, setIsUploadingImages] = useState(false);
+  const [isUploadingVideos, setIsUploadingVideos] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
 
   const [backendCategories, setBackendCategories] = useState<{ _id: string; name: string; slug: string }[]>([]);
   const [backendCollections, setBackendCollections] = useState<string[]>([]);
@@ -917,7 +924,6 @@ function ProductEditorForm({
       gold18kPer10g: nextRates.gold18kPer10g,
       gold14kPer10g: nextRates.gold14kPer10g,
       otherMetals: nextRates.otherMetals,
-      city: "Lucknow",
     });
     setLiveRates(nextRates);
   };
@@ -978,6 +984,50 @@ function ProductEditorForm({
       );
     } finally {
       setIsUploadingImages(false);
+    }
+  };
+
+  const handleUploadVideos = async (files: FileList) => {
+    if (!files || files.length === 0) return;
+    setVideoUploadError(null);
+    setIsUploadingVideos(true);
+
+    try {
+      await Promise.all(
+        Array.from(files).map(async (file) => {
+          const isVideoFile =
+            file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
+          if (!isVideoFile) {
+            setVideoUploadError("Only MP4, WebM, or MOV video files are supported.");
+            return;
+          }
+          if (file.size > 50 * 1024 * 1024) {
+            setVideoUploadError("Please upload videos smaller than 50 MB each.");
+            return;
+          }
+          if (isAuthenticated()) {
+            try {
+              const uploaded = await uploadsApi.uploadFile(file, "products");
+              const url = resolveMediaUrl(uploaded.url);
+              setForm((prev) => ({
+                ...prev,
+                videos: prev.videos.includes(url) ? prev.videos : [...prev.videos, url].slice(0, 6),
+              }));
+              return;
+            } catch (err) {
+              setVideoUploadError(err instanceof Error ? err.message : "Video upload failed.");
+              return;
+            }
+          }
+          const localUrl = URL.createObjectURL(file);
+          setForm((prev) => ({
+            ...prev,
+            videos: prev.videos.includes(localUrl) ? prev.videos : [...prev.videos, localUrl].slice(0, 6),
+          }));
+        }),
+      );
+    } finally {
+      setIsUploadingVideos(false);
     }
   };
 
@@ -1293,6 +1343,10 @@ function ProductEditorForm({
         const validBackendImages = cleanImages.filter(
           (src) => src.startsWith("/") || /^https?:\/\//i.test(src),
         );
+        const validBackendVideos = (form.videos ?? [])
+          .map((s) => s.trim())
+          .filter((src) => src.startsWith("/") || /^https?:\/\//i.test(src))
+          .slice(0, 6);
         const preTaxSellingPrice = costing.isSellingPriceOverridden
           ? Math.round((effectivePrice / (1 + gstPct / 100)) * 100) / 100
           : null;
@@ -1332,6 +1386,7 @@ function ProductEditorForm({
           sellingPrice: preTaxSellingPrice,
           compareAtPrice: mrpPrice > effectivePrice ? mrpPrice : null,
           images: validBackendImages.length ? validBackendImages : ["/categorys/Ring.jpeg"],
+          videos: validBackendVideos,
           bisHallmarked: form.bisHallmarked,
           ...(certificationPayload ? { certification: certificationPayload } : {}),
           ...(diamondDetailsPayload ? { diamondDetails: diamondDetailsPayload } : {}),
@@ -1344,6 +1399,10 @@ function ProductEditorForm({
           isActive: form.status !== "Draft",
           variantOptions: cleanVariantOptions,
           variants: cleanVariants,
+          stockQty: resolvedStockQty,
+          ...(form.warehouseId && /^[0-9a-f]{24}$/i.test(form.warehouseId)
+            ? { warehouseId: form.warehouseId }
+            : {}),
           ...(mode === "create"
             ? { trackingType: resolvedStockQty === 1 && cleanVariants.length === 0 ? "piece" : "quantity" }
             : {}),
@@ -1359,50 +1418,17 @@ function ProductEditorForm({
         ) as Record<string, unknown>;
         const savedId = String(rawSaved._id ?? "");
 
-        let resolvedWarehouseId = form.warehouseId;
-        if (!resolvedWarehouseId) {
-          const whRes = await inventoryApi
-            .listWarehouses()
-            .catch(() => ({ items: [] as Record<string, unknown>[], data: [] as Record<string, unknown>[] }));
-          const whList = (whRes.items ?? whRes.data ?? []) as Record<string, unknown>[];
-          resolvedWarehouseId = String(whList[0]?._id ?? "");
-        }
-
-        if (savedId && /^[0-9a-f]{24}$/i.test(resolvedWarehouseId)) {
-          if (mode === "create" || !existing || !/^[0-9a-f]{24}$/i.test(existing.id)) {
-            if (resolvedStockQty > 0) {
-              await inventoryApi
-                .stockIn({
-                  product: savedId,
-                  warehouse: resolvedWarehouseId,
-                  quantity: resolvedStockQty,
-                  reason: "Initial vault stock from Dashboard",
-                })
-                .catch(() => {});
-            }
-          } else if (resolvedStockQty !== existing.stockQty) {
-            await inventoryApi
-              .adjust({
-                product: savedId,
-                warehouse: resolvedWarehouseId,
-                quantity: resolvedStockQty,
-                reason: "Updated stock from Dashboard product editor",
-              })
-              .catch(() => {});
-          }
-        }
-
         try {
           window.localStorage.removeItem(draftKey);
         } catch {}
 
         const mapped = mapBackendProductToManaged(rawSaved);
-        mapped.stockQty = resolvedStockQty;
-        mapped.warehouseId = resolvedWarehouseId || mapped.warehouseId;
-        mapped.warehouse = form.warehouse.trim() || mapped.warehouse;
-        mapped.branch = form.branch || mapped.branch;
+        if (rawSaved.stockQty == null) mapped.stockQty = resolvedStockQty;
+        mapped.warehouseId = mapped.warehouseId || (form.warehouseId || undefined);
+        mapped.warehouse = mapped.warehouse || form.warehouse.trim();
+        mapped.branch = mapped.branch || form.branch;
         upsertManagedProduct(mapped);
-        syncManagedProductsFromBackend().catch(() => {});
+        await syncManagedProductsFromBackend().catch(() => {});
         router.push(adminScopedHref(`/products/${savedId || mapped.id}`, auth?.user));
         return;
       } catch (err) {
@@ -1432,6 +1458,7 @@ function ProductEditorForm({
       compareAtPrice: mrpPrice > effectivePrice ? mrpPrice : undefined,
       image: cleanImages[0],
       images: cleanImages,
+      videos: form.videos,
       description:
         form.description.trim() || "Handcrafted BIS hallmarked jewellery by Dhammawat Jewellers.",
       details: cleanDetails.length ? cleanDetails : ["BIS hallmarked"],
@@ -1453,7 +1480,7 @@ function ProductEditorForm({
       stockQty: resolvedStockQty,
       reorderLevel: Math.max(0, Math.round(Number(form.reorderLevel) || 0)),
       branch: form.branch,
-      warehouse: form.warehouse.trim() || "Hazratganj Main Vault",
+      warehouse: form.warehouse.trim() || "Main Vault",
       collection: form.collection,
       occasion: form.occasion,
       sizeOrLength: form.sizeOrLength.trim() || "Standard",
@@ -2138,14 +2165,23 @@ function ProductEditorForm({
               </div>
             </div>
 
-            {/* Product Images Sub-block */}
+            {/* Product Photos & Videos Sub-blocks */}
             <ProductImagesEditor
+              headingLabel="Product Photos"
               images={form.images}
               presets={imageGalleryPresets}
               uploadError={uploadError}
               isUploading={isUploadingImages}
               onUploadFiles={handleUploadFiles}
               onChangeImages={(nextImages) => setForm((prev) => ({ ...prev, images: nextImages }))}
+            />
+
+            <ProductVideosEditor
+              videos={form.videos ?? []}
+              uploadError={videoUploadError}
+              isUploading={isUploadingVideos}
+              onUploadVideos={handleUploadVideos}
+              onChangeVideos={(nextVideos) => setForm((prev) => ({ ...prev, videos: nextVideos }))}
             />
           </CollapsibleSection>
 

@@ -69,7 +69,7 @@ function mapReturnOrder(raw: Record<string, unknown>): ReturnOrderRow {
     date: String(raw.createdAt ?? "").slice(0, 10),
     customer: String(raw.customerName ?? "Customer"),
     phone: raw.customerPhone ? String(raw.customerPhone) : undefined,
-    city: String(raw.customerCity ?? "Lucknow"),
+    city: String(raw.customerCity ?? ""),
     paymentMethod: String(raw.paymentMethod ?? "Razorpay"),
     paymentStatus: (["Paid", "Pending", "Refunded"].includes(String(raw.paymentStatus))
       ? String(raw.paymentStatus)
@@ -1204,7 +1204,7 @@ export function SupplierManagementView() {
             _id: String(s._id ?? ""),
             id: String(s.code ?? s._id),
             name: String(s.name ?? ""),
-            city: String(s.city ?? "Lucknow"),
+            city: String(s.city ?? ""),
             specialty: String(s.specialty ?? "Gold & Jewellery"),
             phone: s.phone ? String(s.phone) : undefined,
             email: s.email ? String(s.email) : undefined,
@@ -1231,7 +1231,7 @@ export function SupplierManagementView() {
             _id: String(s._id ?? ""),
             id: String(s.code ?? s._id),
             name: String(s.name ?? ""),
-            city: String(s.city ?? "Lucknow"),
+            city: String(s.city ?? ""),
             specialty: String(s.specialty ?? "Gold & Jewellery"),
             phone: s.phone ? String(s.phone) : undefined,
             email: s.email ? String(s.email) : undefined,
@@ -1261,7 +1261,7 @@ export function SupplierManagementView() {
       if (auth) {
         const res = await procurementApi.createSupplier({
           name: name.trim(),
-          city: city.trim() || "Lucknow",
+          city: city.trim(),
           specialty: specialty.trim() || "Gold & Jewellery",
           ...(phone.trim() ? { phone: phone.trim() } : {}),
           ...(email.trim() ? { email: email.trim() } : {}),
@@ -1276,7 +1276,7 @@ export function SupplierManagementView() {
           _id: mongoId,
           id: code,
           name: name.trim(),
-          city: city.trim() || "Lucknow",
+          city: city.trim(),
           specialty: specialty.trim() || "Gold & Jewellery",
           phone: phone.trim() || undefined,
           email: email.trim() || undefined,

@@ -18,30 +18,30 @@ export type ManagedUser = {
 
 export const branchesData = [
   {
-    id: "BR-LKO-01",
-    name: "Hazratganj Flagship",
-    city: "Lucknow",
-    address: "42 Mahatma Gandhi Marg, Hazratganj, Lucknow",
+    id: "BR-HQ-01",
+    name: "Main Flagship Showroom",
+    city: "",
+    address: "Showroom 1",
     manager: "Rajesh Verma",
     staffCount: 14,
     vaultItems: 412,
     status: "Open" as const,
   },
   {
-    id: "BR-LKO-02",
-    name: "Gomti Nagar Showroom",
-    city: "Lucknow",
-    address: "Vibhuti Khand, Gomti Nagar, Lucknow",
+    id: "BR-HQ-02",
+    name: "North Showroom",
+    city: "",
+    address: "Showroom 2",
     manager: "Neha Srivastava",
     staffCount: 11,
     vaultItems: 286,
     status: "Open" as const,
   },
   {
-    id: "BR-LKO-03",
-    name: "Aminabad Heritage & Workshop",
-    city: "Lucknow",
-    address: "Sarafa Bazaar, Aminabad, Lucknow",
+    id: "BR-HQ-03",
+    name: "Heritage & Workshop",
+    city: "",
+    address: "Workshop & Atelier",
     manager: "Suresh Rastogi",
     staffCount: 9,
     vaultItems: 194,
@@ -156,7 +156,7 @@ export const initialUsers: ManagedUser[] = [
     id: "USR-101",
     name: "Kishan Dhammawat",
     email: "kishan@dhammawatjewellers.in",
-    phone: "+91 98390 11201",
+    phone: "",
     role: "admin",
     branch: "All Branches",
     status: "Active",
@@ -167,9 +167,9 @@ export const initialUsers: ManagedUser[] = [
     id: "USR-102",
     name: "Rajesh Verma",
     email: "rajesh.verma@dhammawatjewellers.in",
-    phone: "+91 98390 11204",
+    phone: "",
     role: "manager",
-    branch: "Hazratganj Flagship",
+    branch: "Main Flagship Showroom",
     status: "Active",
     joinedAt: "2024-03-14",
     lastActive: "14 mins ago",
@@ -178,9 +178,9 @@ export const initialUsers: ManagedUser[] = [
     id: "USR-103",
     name: "Neha Srivastava",
     email: "neha.srivastava@dhammawatjewellers.in",
-    phone: "+91 98390 11209",
+    phone: "",
     role: "manager",
-    branch: "Gomti Nagar Showroom",
+    branch: "North Showroom",
     status: "Active",
     joinedAt: "2024-05-02",
     lastActive: "38 mins ago",
@@ -189,9 +189,9 @@ export const initialUsers: ManagedUser[] = [
     id: "USR-104",
     name: "Suresh Rastogi",
     email: "suresh.rastogi@dhammawatjewellers.in",
-    phone: "+91 98390 11215",
+    phone: "",
     role: "manager",
-    branch: "Aminabad Heritage & Workshop",
+    branch: "Heritage & Workshop",
     status: "Active",
     joinedAt: "2024-02-18",
     lastActive: "1 hr ago",
@@ -200,9 +200,9 @@ export const initialUsers: ManagedUser[] = [
     id: "USR-105",
     name: "Deepak Soni",
     email: "deepak.soni@dhammawatjewellers.in",
-    phone: "+91 98390 11234",
+    phone: "",
     role: "manager",
-    branch: "Hazratganj Flagship",
+    branch: "Main Flagship Showroom",
     status: "Invited",
     joinedAt: "2026-11-28",
     lastActive: "Pending invite",
@@ -244,9 +244,9 @@ export const initialUsers: ManagedUser[] = [
     id: "USR-109",
     name: "Manoj Yadav",
     email: "manoj.y@dhammawatjewellers.in",
-    phone: "+91 98390 11288",
+    phone: "",
     role: "manager",
-    branch: "Aminabad Heritage & Workshop",
+    branch: "Heritage & Workshop",
     status: "Suspended",
     joinedAt: "2024-04-12",
     lastActive: "12 days ago",
@@ -254,7 +254,7 @@ export const initialUsers: ManagedUser[] = [
 ];
 
 export const metalRatesData = {
-  city: "Lucknow",
+  city: "",
   gold24kPer10g: 126600,
   gold22kPer10g: 116050,
   gold18kPer10g: 94950,
@@ -284,7 +284,7 @@ export type StockRecord = {
 };
 
 export const stockRecords: StockRecord[] = products.map((product, index) => {
-  const branches = ["Hazratganj Flagship", "Gomti Nagar Showroom", "Aminabad Heritage & Workshop"];
+  const branches = ["Main Flagship Showroom", "North Showroom", "Heritage & Workshop"];
   const quantities = [6, 2, 4, 8, 1, 3, 12, 5, 2, 1, 4, 7];
   const weights = [5.2, 3.6, 6.1, 4.4, 12.5, 9.2, 1.9, 3.1, 7.6, 15.2, 8.1, 4.0];
   return {
@@ -295,7 +295,7 @@ export const stockRecords: StockRecord[] = products.map((product, index) => {
     metal: product.metal,
     netWeightGrams: weights[index] ?? 5.0,
     branch: branches[index % branches.length],
-    warehouse: index % 3 === 2 ? "Aminabad Vault" : index % 2 === 0 ? "Hazratganj Main Vault" : "Gomti Nagar Display",
+    warehouse: index % 3 === 2 ? "Workshop Vault" : index % 2 === 0 ? "Main Vault" : "Showroom Display",
     quantity: quantities[index] ?? 4,
     reorderLevel: 3,
     unitPrice: product.price,
@@ -303,24 +303,24 @@ export const stockRecords: StockRecord[] = products.map((product, index) => {
 });
 
 export const stockMovements = [
-  { id: "MOV-409", date: "2026-12-01", sku: "DJ-RIN-101", item: "Aria Classic Gold Band", type: "Stock Out", qty: -1, branch: "Hazratganj Flagship", actor: "Ritika Tiwari", note: "POS Bill #INV-2084" },
-  { id: "MOV-408", date: "2026-12-01", sku: "DJ-EAR-109", item: "Noor Gold Jhumka Earrings", type: "Transfer", qty: 2, branch: "Aminabad → Hazratganj", actor: "Shweta Pandey", note: "Bridal display replenishment" },
-  { id: "MOV-407", date: "2026-11-30", sku: "DJ-NEC-106", item: "Meera Layered Gold Chain", type: "Stock In", qty: 4, branch: "Gomti Nagar Showroom", actor: "Vikram Malhotra", note: "PO-882 received & hallmarked" },
-  { id: "MOV-406", date: "2026-11-30", sku: "DJ-BRA-110", item: "Eterna Gold Link Bracelet", type: "Adjustment", qty: -1, branch: "Hazratganj Flagship", actor: "Shweta Pandey", note: "Sent to workshop for clasp polish" },
-  { id: "MOV-405", date: "2026-11-29", sku: "DJ-EAR-107", item: "Stella Gold Ball Studs", type: "Stock In", qty: 8, branch: "Hazratganj Flagship", actor: "Vikram Malhotra", note: "Weekly stud batch" },
+  { id: "MOV-409", date: "2026-12-01", sku: "DJ-RIN-101", item: "Aria Classic Gold Band", type: "Stock Out", qty: -1, branch: "Main Flagship Showroom", actor: "Ritika Tiwari", note: "POS Bill #INV-2084" },
+  { id: "MOV-408", date: "2026-12-01", sku: "DJ-EAR-109", item: "Noor Gold Jhumka Earrings", type: "Transfer", qty: 2, branch: "Workshop → Main Showroom", actor: "Shweta Pandey", note: "Bridal display replenishment" },
+  { id: "MOV-407", date: "2026-11-30", sku: "DJ-NEC-106", item: "Meera Layered Gold Chain", type: "Stock In", qty: 4, branch: "North Showroom", actor: "Vikram Malhotra", note: "PO-882 received & hallmarked" },
+  { id: "MOV-406", date: "2026-11-30", sku: "DJ-BRA-110", item: "Eterna Gold Link Bracelet", type: "Adjustment", qty: -1, branch: "Main Flagship Showroom", actor: "Shweta Pandey", note: "Sent to workshop for clasp polish" },
+  { id: "MOV-405", date: "2026-11-29", sku: "DJ-EAR-107", item: "Stella Gold Ball Studs", type: "Stock In", qty: 8, branch: "Main Flagship Showroom", actor: "Vikram Malhotra", note: "Weekly stud batch" },
 ];
 
 export const stockTransfers = [
-  { id: "TRF-204", date: "2026-12-01", from: "Aminabad Heritage & Workshop", to: "Hazratganj Flagship", items: 4, weightGrams: 34.8, status: "In Transit", initiatedBy: "Shweta Pandey" },
-  { id: "TRF-203", date: "2026-11-29", from: "Hazratganj Flagship", to: "Gomti Nagar Showroom", items: 6, weightGrams: 51.2, status: "Received", initiatedBy: "Rajesh Verma" },
-  { id: "TRF-202", date: "2026-11-26", from: "Gomti Nagar Showroom", to: "Aminabad Heritage & Workshop", items: 2, weightGrams: 18.4, status: "Received", initiatedBy: "Neha Srivastava" },
+  { id: "TRF-204", date: "2026-12-01", from: "Heritage & Workshop", to: "Main Flagship Showroom", items: 4, weightGrams: 34.8, status: "In Transit", initiatedBy: "Shweta Pandey" },
+  { id: "TRF-203", date: "2026-11-29", from: "Main Flagship Showroom", to: "North Showroom", items: 6, weightGrams: 51.2, status: "Received", initiatedBy: "Rajesh Verma" },
+  { id: "TRF-202", date: "2026-11-26", from: "North Showroom", to: "Heritage & Workshop", items: 2, weightGrams: 18.4, status: "Received", initiatedBy: "Neha Srivastava" },
 ];
 
 export const suppliersData = [
   { id: "SUP-01", name: "Kashi Bullion & Refiners", city: "Varanasi", specialty: "24K BIS Gold Bars", activeOrders: 2, balance: 420000, rating: 4.9 },
   { id: "SUP-02", name: "Jaipur Kundan & Filigree Works", city: "Jaipur", specialty: "Handcrafted 22K Rings & Jhumkas", activeOrders: 1, balance: 185000, rating: 4.8 },
   { id: "SUP-03", name: "Zaveri Heritage Chains Pvt Ltd", city: "Mumbai", specialty: "Italian & Layered Gold Chains", activeOrders: 3, balance: 640000, rating: 4.7 },
-  { id: "SUP-04", name: "Awadh Hallmarking & Silver House", city: "Lucknow", specialty: "999 Silver & HUID Hallmarking", activeOrders: 1, balance: 92000, rating: 4.9 },
+  { id: "SUP-04", name: "Swarna Hallmarking & Silver House", city: "", specialty: "999 Silver & HUID Hallmarking", activeOrders: 1, balance: 92000, rating: 4.9 },
 ];
 
 export const purchaseOrdersData = [
@@ -348,27 +348,27 @@ export const transactionsData = [
   { id: "TXN-9040", date: "2026-12-01", party: "Kashi Bullion & Refiners", channel: "RTGS · SBI", type: "Purchase", amount: -1580000, status: "Settled" },
   { id: "TXN-9039", date: "2026-11-30", party: "Diya Patel", channel: "Card · ICICI POS", type: "Sale", amount: 118000, status: "Settled" },
   { id: "TXN-9038", date: "2026-11-30", party: "BIS Hallmarking Centre", channel: "NEFT · HDFC", type: "Expense", amount: -14500, status: "Settled" },
-  { id: "TXN-9037", date: "2026-11-29", party: "Kabir Singh", channel: "Cash · Hazratganj", type: "Advance", amount: 45000, status: "Pending Balance" },
+  { id: "TXN-9037", date: "2026-11-29", party: "Kabir Singh", channel: "Cash · Showroom", type: "Advance", amount: 45000, status: "Pending Balance" },
   { id: "TXN-9036", date: "2026-11-29", party: "Showroom Security & Insurance", channel: "Auto-Debit", type: "Expense", amount: -38000, status: "Settled" },
 ];
 
 export const bankAccountsData = [
-  { id: "BNK-01", bank: "HDFC Bank", account: "•••• 8821", branch: "Hazratganj, Lucknow", type: "Current Account", balance: 4860000 },
-  { id: "BNK-02", bank: "State Bank of India", account: "•••• 3109", branch: "Gomti Nagar, Lucknow", type: "Bullion Settlement", balance: 7320000 },
-  { id: "BNK-03", bank: "ICICI Bank", account: "•••• 5472", branch: "Hazratganj, Lucknow", type: "POS & Online Gateway", balance: 1945000 },
+  { id: "BNK-01", bank: "HDFC Bank", account: "•••• 8821", branch: "Main Branch", type: "Current Account", balance: 4860000 },
+  { id: "BNK-02", bank: "State Bank of India", account: "•••• 3109", branch: "Bullion Branch", type: "Bullion Settlement", balance: 7320000 },
+  { id: "BNK-03", bank: "ICICI Bank", account: "•••• 5472", branch: "POS Branch", type: "POS & Online Gateway", balance: 1945000 },
 ];
 
 export const notificationsData = [
-  { id: "NTF-1", title: "Low stock alert: Heirloom Gold Bead Necklace", detail: "Only 1 piece left in Hazratganj Main Vault (reorder level: 3).", time: "12 mins ago", category: "Inventory", unread: true },
-  { id: "NTF-2", title: "Lucknow 24K Gold Rate updated to ₹1,26,600 /10g", detail: "Updated by Kishan Dhammawat across all 3 Lucknow branches.", time: "1 hr ago", category: "Rates", unread: true },
-  { id: "NTF-3", title: "New Order #INV-2084 settled", detail: "₹74,900 received via UPI at Hazratganj Flagship.", time: "2 hrs ago", category: "Sales", unread: true },
-  { id: "NTF-4", title: "Inter-branch transfer TRF-204 dispatched", detail: "4 pieces (34.8g) moving from Aminabad Workshop to Hazratganj.", time: "3 hrs ago", category: "Inventory", unread: true },
+  { id: "NTF-1", title: "Low stock alert: Heirloom Gold Bead Necklace", detail: "Only 1 piece left in Main Vault (reorder level: 3).", time: "12 mins ago", category: "Inventory", unread: true },
+  { id: "NTF-2", title: "24K Gold Rate updated to ₹1,26,600 /10g", detail: "Updated by Kishan Dhammawat across all branches.", time: "1 hr ago", category: "Rates", unread: true },
+  { id: "NTF-3", title: "New Order #INV-2084 settled", detail: "₹74,900 received via UPI at Main Showroom.", time: "2 hrs ago", category: "Sales", unread: true },
+  { id: "NTF-4", title: "Inter-branch transfer TRF-204 dispatched", detail: "4 pieces (34.8g) moving from Workshop to Main Showroom.", time: "3 hrs ago", category: "Inventory", unread: true },
   { id: "NTF-5", title: "Repair order REP-310 ready for pickup", detail: "Resized filigree ring passed quality check by Hariom Swarnkar.", time: "5 hrs ago", category: "Workshop", unread: true },
   { id: "NTF-6", title: "Monthly GSTR-1 draft compiled", detail: "November GST summary ready for Prakash Mishra's review.", time: "Yesterday", category: "Finance", unread: false },
 ];
 
 export const auditLogsData = [
-  { id: "AUD-712", timestamp: "2026-12-01 14:42", actor: "Kishan Dhammawat", role: "Admin", action: "metal-rates.create", target: "Lucknow 24K → ₹1,26,600/10g", ip: "103.24.118.42" },
+  { id: "AUD-712", timestamp: "2026-12-01 14:42", actor: "Kishan Dhammawat", role: "Admin", action: "metal-rates.create", target: "24K Gold → ₹1,26,600/10g", ip: "103.24.118.42" },
   { id: "AUD-711", timestamp: "2026-12-01 13:18", actor: "Rajesh Verma", role: "Manager", action: "inventory.transfer", target: "TRF-204 (4 pcs · 34.8g)", ip: "103.24.118.42" },
   { id: "AUD-710", timestamp: "2026-12-01 11:55", actor: "Neha Srivastava", role: "Manager", action: "products.update", target: "Noor Gold Jhumka Earrings", ip: "103.24.118.42" },
   { id: "AUD-709", timestamp: "2026-11-30 18:10", actor: "Suresh Rastogi", role: "Manager", action: "inventory.adjust", target: "DJ-BRA-110 (-1 · Clasp polish)", ip: "103.24.118.42" },

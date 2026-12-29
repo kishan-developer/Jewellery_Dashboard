@@ -149,6 +149,7 @@ export type Product = {
   categoryName?: string;
   image?: string;
   images?: string[];
+  videos?: string[];
   price: number;
   compareAtPrice?: number;
   priceBreakdown?: ProductPriceBreakdown;

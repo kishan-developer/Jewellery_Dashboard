@@ -486,7 +486,7 @@ export function UserManagementView({ preset = "all" }: { preset?: UserPreset }) 
               type="tel"
               value={newPhone}
               onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="Phone (e.g. +919839012345)"
+              placeholder="Phone (e.g. +9198XXXXXXXX)"
               className="h-10 rounded-xl border border-line bg-canvas/50 px-3 text-sm outline-none focus:border-primary"
             />
             <input

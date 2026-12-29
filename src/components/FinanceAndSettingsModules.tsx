@@ -796,7 +796,7 @@ export function FinanceLedgerView({
                 type="text"
                 value={mChannel}
                 onChange={(e) => setMChannel(e.target.value)}
-                placeholder={`Defaults to "${mPaymentMethod} · Manual" (e.g. Cash · Hazratganj)`}
+                placeholder={`Defaults to "${mPaymentMethod} · Manual" (e.g. Cash · Main Showroom)`}
                 className="mt-1 h-9 w-full rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37] focus:bg-white"
               />
             </label>
@@ -1772,7 +1772,6 @@ export function GoldRateSettingsView() {
         gold18kPer10g: gold18k,
         gold14kPer10g: gold14k,
         otherMetals: cleanedOtherMetals,
-        city: "Lucknow",
       });
 
       if (Array.isArray(data.otherMetals)) setOtherMetals(data.otherMetals as OtherMetalRate[]);
@@ -2163,17 +2162,17 @@ const SETTINGS_META: Record<
       { key: "email", label: "Support & Admin Alert Email", defaultValue: site.email, group: "Brand & Contact" },
       { key: "phone", label: "Contact Phone Number", defaultValue: site.phone, group: "Brand & Contact" },
       { key: "whatsapp", label: "WhatsApp Business Number (with country code)", defaultValue: site.whatsapp, group: "Brand & Contact" },
-      { key: "hours", label: "Showroom Opening Hours", defaultValue: "Mon – Sun · 11:00 AM – 8:30 PM", group: "Brand & Contact" },
+      { key: "hours", label: "Showroom Opening Hours", defaultValue: "", group: "Brand & Contact" },
 
-      { key: "city", label: "Flagship City", defaultValue: "Lucknow", group: "Showroom Location & Map Pin" },
-      { key: "address", label: "Full Showroom Address", defaultValue: "Flagship Showroom, Mahatma Gandhi Marg, Hazratganj, Lucknow, Uttar Pradesh 226001", group: "Showroom Location & Map Pin", span: "full" },
-      { key: "gmbMapUrl", label: "Google Business Map Pin URL (gmbMapUrl)", defaultValue: "https://www.google.com/maps/search/?api=1&query=Hazratganj+Lucknow+Uttar+Pradesh+226001", group: "Showroom Location & Map Pin", span: "full" },
-      { key: "gmbEmbedUrl", label: "Google Maps Embed Iframe URL (gmbEmbedUrl)", defaultValue: "https://maps.google.com/maps?q=Hazratganj%2C+Lucknow%2C+Uttar+Pradesh+226001&t=&z=15&ie=UTF8&iwloc=&output=embed", group: "Showroom Location & Map Pin", span: "full" },
+      { key: "city", label: "Flagship City", defaultValue: "", group: "Showroom Location & Map Pin" },
+      { key: "address", label: "Full Showroom Address", defaultValue: "", group: "Showroom Location & Map Pin", span: "full" },
+      { key: "gmbMapUrl", label: "Google Business Map Pin URL (gmbMapUrl)", defaultValue: "", group: "Showroom Location & Map Pin", span: "full" },
+      { key: "gmbEmbedUrl", label: "Google Maps Embed Iframe URL (gmbEmbedUrl)", defaultValue: "", group: "Showroom Location & Map Pin", span: "full" },
 
-      { key: "gstin", label: "GSTIN Number", defaultValue: "09AAACD4120F1Z5", group: "GST, Hallmark & Operations" },
-      { key: "stateCode", label: "GST State Code", defaultValue: "09", group: "GST, Hallmark & Operations" },
-      { key: "bisRegistration", label: "BIS Hallmark Reg. No.", defaultValue: "HM/C-81904421", group: "GST, Hallmark & Operations" },
-      { key: "invoicePrefix", label: "Tax Invoice Prefix", defaultValue: "DJ-LKO-", group: "GST, Hallmark & Operations" },
+      { key: "gstin", label: "GSTIN Number", defaultValue: "", group: "GST, Hallmark & Operations" },
+      { key: "stateCode", label: "GST State Code", defaultValue: "", group: "GST, Hallmark & Operations" },
+      { key: "bisRegistration", label: "BIS Hallmark Reg. No.", defaultValue: "", group: "GST, Hallmark & Operations" },
+      { key: "invoicePrefix", label: "Tax Invoice Prefix", defaultValue: "DJ-", group: "GST, Hallmark & Operations" },
       { key: "defaultGoldGstPercent", label: "Default Gold / Silver GST (%)", defaultValue: "3", group: "GST, Hallmark & Operations" },
       { key: "makingGstPercent", label: "Making Charge GST (%)", defaultValue: "5", group: "GST, Hallmark & Operations" },
       { key: "lowStockThreshold", label: "Low Stock Alert Threshold (pcs)", defaultValue: "3", group: "GST, Hallmark & Operations" },
@@ -2186,9 +2185,9 @@ const SETTINGS_META: Record<
     title: "Invoice Settings",
     subtitle: "GST tax invoice numbering, HUID printing, and return policy footer",
     fields: [
-      { key: "invoicePrefix", label: "Invoice Prefix", defaultValue: "DJ-LKO-" },
-      { key: "gstin", label: "GSTIN", defaultValue: "09AAACD4120F1Z5" },
-      { key: "bisRegistration", label: "BIS Registration", defaultValue: "HM/C-81904421" },
+      { key: "invoicePrefix", label: "Invoice Prefix", defaultValue: "DJ-" },
+      { key: "gstin", label: "GSTIN", defaultValue: "" },
+      { key: "bisRegistration", label: "BIS Registration", defaultValue: "" },
       { key: "invoiceFooter", label: "Invoice Footer", defaultValue: "15-day return & lifetime exchange on BIS hallmarked jewellery." },
     ],
   },
@@ -2273,21 +2272,19 @@ export function SettingsFormView({
         ...(kind === "store"
           ? {
               ...(values.brandName?.trim() ? { brandName: values.brandName.trim() } : {}),
-              ...(values.tagline?.trim() ? { tagline: values.tagline.trim() } : {}),
-              ...(values.email?.trim() ? { email: values.email.trim() } : {}),
-              ...(values.phone?.trim() ? { phone: values.phone.trim() } : {}),
-              ...(values.whatsapp?.trim() ? { whatsapp: values.whatsapp.trim() } : {}),
-              ...(values.hours?.trim() ? { hours: values.hours.trim() } : {}),
-              ...(values.city?.trim() ? { city: values.city.trim() } : {}),
-              ...(values.address?.trim() ? { address: values.address.trim() } : {}),
-              ...(values.gmbMapUrl?.trim() ? { gmbMapUrl: values.gmbMapUrl.trim() } : {}),
-              ...(values.gmbEmbedUrl?.trim() ? { gmbEmbedUrl: values.gmbEmbedUrl.trim() } : {}),
-              ...(values.gstin?.trim() ? { gstin: values.gstin.trim().toUpperCase() } : {}),
-              ...(values.stateCode?.trim() ? { stateCode: values.stateCode.trim().slice(0, 10) } : {}),
-              ...(values.bisRegistration?.trim()
-                ? { bisRegistration: values.bisRegistration.trim() }
-                : {}),
-              ...(values.invoicePrefix?.trim() ? { invoicePrefix: values.invoicePrefix.trim() } : {}),
+              tagline: (values.tagline ?? "").trim(),
+              email: (values.email ?? "").trim(),
+              phone: (values.phone ?? "").trim(),
+              whatsapp: (values.whatsapp ?? "").trim(),
+              hours: (values.hours ?? "").trim(),
+              city: (values.city ?? "").trim(),
+              address: (values.address ?? "").trim(),
+              gmbMapUrl: (values.gmbMapUrl ?? "").trim(),
+              gmbEmbedUrl: (values.gmbEmbedUrl ?? "").trim(),
+              gstin: (values.gstin ?? "").trim().toUpperCase(),
+              stateCode: (values.stateCode ?? "").trim().slice(0, 10),
+              bisRegistration: (values.bisRegistration ?? "").trim(),
+              invoicePrefix: (values.invoicePrefix ?? "").trim(),
               defaultGoldGstPercent: Math.max(0, Math.min(28, Number(values.defaultGoldGstPercent) || 3)),
               makingGstPercent: Math.max(0, Math.min(28, Number(values.makingGstPercent) || 5)),
               lowStockThreshold: Math.max(0, Math.round(Number(values.lowStockThreshold) || 3)),
