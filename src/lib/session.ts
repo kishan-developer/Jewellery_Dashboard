@@ -5,10 +5,12 @@ import { dashboardStore, useDashboardSelector } from "@/store/store";
 import { useAuthSession } from "./apiClient";
 import { getRoleConfig, type Role } from "./navigation";
 
-export function getAuthRoleName(role?: { name?: string } | string | null): string | null {
+export type RoleLike = { name?: string; label?: string; role?: string; slug?: string } | string | null | undefined;
+
+export function getAuthRoleName(role?: RoleLike): string | null {
   if (!role) return null;
   if (typeof role === "string") return role;
-  return role.name || null;
+  return role.name || role.slug || role.role || role.label || null;
 }
 
 export const useRole = (): Role => {

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { BannerSlideTextAndCtas } from "@/components/BannerSlideTextAndCtas";
 import { Badge, PageHeader, StatCard } from "@/components/ui";
 import {
   type BannerSlide,
@@ -88,7 +89,9 @@ export function HomeSectionsManager() {
         setHeroSlides(loadedSlides);
 
         const uploadedUrls = (uploadData?.items ?? []).map((u) => resolveMediaUrl(u.url)).filter(Boolean);
-        const slideUrls = loadedSlides.map((s) => s.image).filter((v): v is string => Boolean(v));
+        const slideUrls = loadedSlides
+          .flatMap((s) => [s.image, s.mobileImage])
+          .filter((v): v is string => Boolean(v));
         setLibrary(Array.from(new Set([...uploadedUrls, ...slideUrls])));
 
         const rawCats = ((catData as { items?: Record<string, unknown>[]; data?: Record<string, unknown>[] } | null)
@@ -170,8 +173,8 @@ export function HomeSectionsManager() {
     }
   };
 
-  const updateHeroSlideImage = (slideId: string, image: string) => {
-    setHeroSlides((prev) => prev.map((s) => (s.id === slideId ? { ...s, image } : s)));
+  const updateHeroSlide = (slideId: string, patch: Partial<BannerSlide>) => {
+    setHeroSlides((prev) => prev.map((s) => (s.id === slideId ? { ...s, ...patch } : s)));
     setHeroDirty(true);
   };
 
@@ -371,7 +374,7 @@ export function HomeSectionsManager() {
                 <p className="text-xs text-[#786D5E]">Update hero images directly here or open Home Banners for headlines &amp; gradients</p>
               </div>
               <Link
-                href={adminScopedHref("/home-banners", auth?.user._id)}
+                href={adminScopedHref("/home-banners", auth?.user)}
                 className="rounded-xl border border-[#E5DEC9] px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
               >
                 Full Hero Studio →
@@ -379,12 +382,27 @@ export function HomeSectionsManager() {
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               {heroSlides.map((slide, idx) => (
-                <div key={slide.id} className="space-y-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3">
+                <div key={slide.id} className="space-y-3 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3">
                   <div className="flex items-center justify-between text-xs font-semibold text-[#0A0A0A]">
                     <span>Slide #{idx + 1}: {slide.title || slide.eyebrow}</span>
                     <Badge tone={slide.active ? "green" : "slate"}>{slide.active ? "Active" : "Hidden"}</Badge>
                   </div>
-                  {renderImagePicker(`all-hero-${slide.id}`, slide.image ?? "", (url) => updateHeroSlideImage(slide.id, url))}
+                  <div>
+                    <span className={labelCls}>Laptop / Desktop Banner Image</span>
+                    <div className="mt-1">
+                      {renderImagePicker(`all-hero-desk-${slide.id}`, slide.image ?? "", (url) =>
+                        updateHeroSlide(slide.id, { image: url || undefined }),
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <span className={labelCls}>Mobile Device Banner Image</span>
+                    <div className="mt-1">
+                      {renderImagePicker(`all-hero-mob-${slide.id}`, slide.mobileImage ?? "", (url) =>
+                        updateHeroSlide(slide.id, { mobileImage: url || undefined }),
+                      )}
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -398,7 +416,7 @@ export function HomeSectionsManager() {
                 <p className="text-xs text-[#786D5E]">Used in Quick Category Strip, Shop by Category Grid &amp; View All thumbnails</p>
               </div>
               <Link
-                href={adminScopedHref("/categories", auth?.user._id)}
+                href={adminScopedHref("/categories", auth?.user)}
                 className="rounded-xl border border-[#E5DEC9] px-3 py-1.5 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
               >
                 Manage Full Categories →
@@ -487,14 +505,34 @@ export function HomeSectionsManager() {
                 </div>
               ))}
               {config.campaignBanners.map((slide, idx) => (
-                <div key={slide.id} className="space-y-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3">
+                <div key={slide.id} className="space-y-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3 md:col-span-2">
                   <p className="text-xs font-semibold text-[#0A0A0A]">Campaign Slide #{idx + 1}</p>
-                  {renderImagePicker(`all-camp-${idx}`, slide.image, (url) =>
-                    patchConfig((prev) => ({
-                      ...prev,
-                      campaignBanners: prev.campaignBanners.map((s, i) => (i === idx ? { ...s, image: url } : s)),
-                    })),
-                  )}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <span className={labelCls}>Laptop / Desktop Image</span>
+                      <div className="mt-1">
+                        {renderImagePicker(`all-camp-${idx}`, slide.image, (url) =>
+                          patchConfig((prev) => ({
+                            ...prev,
+                            campaignBanners: prev.campaignBanners.map((s, i) => (i === idx ? { ...s, image: url } : s)),
+                          })),
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <span className={labelCls}>Mobile Device Image (optional)</span>
+                      <div className="mt-1">
+                        {renderImagePicker(`all-camp-mob-${idx}`, slide.mobileImage ?? "", (url) =>
+                          patchConfig((prev) => ({
+                            ...prev,
+                            campaignBanners: prev.campaignBanners.map((s, i) =>
+                              i === idx ? { ...s, mobileImage: url || undefined } : s,
+                            ),
+                          })),
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -506,10 +544,19 @@ export function HomeSectionsManager() {
               Section 12 &amp; 13 — View All Collection Banner &amp; Advantage Images
             </h2>
             <div className="grid gap-3 md:grid-cols-2">
-              <div className="space-y-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3 md:col-span-2">
-                <p className="text-xs font-semibold text-[#0A0A0A]">View All Collection Main Background Image</p>
+              <div className="space-y-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3">
+                <p className="text-xs font-semibold text-[#0A0A0A]">View All Banner — Laptop / Desktop Image</p>
                 {renderImagePicker("all-viewall-bg", config.viewAllCta.backgroundImage, (url) =>
                   patchConfig((prev) => ({ ...prev, viewAllCta: { ...prev.viewAllCta, backgroundImage: url } })),
+                )}
+              </div>
+              <div className="space-y-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3">
+                <p className="text-xs font-semibold text-[#0A0A0A]">View All Banner — Mobile Device Image (optional)</p>
+                {renderImagePicker("all-viewall-mob-bg", config.viewAllCta.mobileBackgroundImage ?? "", (url) =>
+                  patchConfig((prev) => ({
+                    ...prev,
+                    viewAllCta: { ...prev.viewAllCta, mobileBackgroundImage: url || undefined },
+                  })),
                 )}
               </div>
               {config.advantages.items.map((adv, idx) => (
@@ -627,32 +674,85 @@ export function HomeSectionsManager() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DFCF] bg-[#FCFBF7] p-3.5">
                   <p className="text-xs text-[#4B4236]">
-                    Update hero banner images inline below, or open{" "}
+                    Update hero banner images for <strong>Laptop/Desktop</strong> and <strong>Mobile</strong> inline below, or open{" "}
                     <Link
-                      href={adminScopedHref("/home-banners", auth?.user._id)}
+                      href={adminScopedHref("/home-banners", auth?.user)}
                       className="font-semibold text-[#7F5416] underline"
                     >
                       Home Banners Studio
                     </Link>{" "}
-                    to edit slide text, CTAs &amp; order.
+                    for live device preview &amp; ordering.
                   </p>
-                  <Link
-                    href={adminScopedHref("/home-banners", auth?.user._id)}
-                    className="rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37]"
-                  >
-                    Open Hero Studio →
-                  </Link>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeroSlides((prev) => [
+                          ...prev,
+                          {
+                            id: `banner-${Date.now()}`,
+                            eyebrow: "Featured Collection",
+                            title: "New Festive Gold Banner",
+                            text: "Handcrafted BIS hallmarked jewellery for every celebration.",
+                            cta: "Explore collection",
+                            href: "/products",
+                            ctas: [{ label: "Explore collection", href: "/products" }],
+                            showTextOverlay: false,
+                            background: "from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]",
+                            image: library[0] ?? "/Banners/Banner_1.jpeg",
+                            active: true,
+                          },
+                        ]);
+                        setHeroDirty(true);
+                      }}
+                      className="rounded-xl border border-[#D4AF37] bg-[#FDFBF7] px-3 py-1.5 text-xs font-semibold text-[#7F5416]"
+                    >
+                      + Add Hero Banner
+                    </button>
+                    <Link
+                      href={adminScopedHref("/home-banners", auth?.user)}
+                      className="rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37]"
+                    >
+                      Open Hero Studio →
+                    </Link>
+                  </div>
                 </div>
 
                 {heroSlides.map((slide, idx) => (
-                  <div key={slide.id} className="space-y-2 rounded-2xl border border-[#E6DFCF] bg-[#FCFBF7] p-3.5">
-                    <div className="flex items-center justify-between text-xs font-semibold text-[#0A0A0A]">
+                  <div key={slide.id} className="space-y-3 rounded-2xl border border-[#E6DFCF] bg-[#FCFBF7] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#0A0A0A]">
                       <span>Hero Slide #{idx + 1}: {slide.title || slide.eyebrow}</span>
-                      <Badge tone={slide.active ? "green" : "slate"}>{slide.active ? "Active" : "Hidden"}</Badge>
+                      <div className="flex items-center gap-2">
+                        <Badge tone={slide.active ? "green" : "slate"}>{slide.active ? "Active" : "Hidden"}</Badge>
+                        <button
+                          type="button"
+                          onClick={() => updateHeroSlide(slide.id, { active: !slide.active })}
+                          className="rounded-lg border border-[#E5DEC9] bg-white px-2 py-0.5 text-[11px] font-medium"
+                        >
+                          {slide.active ? "Hide" : "Show"}
+                        </button>
+                      </div>
                     </div>
-                    {renderImagePicker(`hero-inline-${slide.id}`, slide.image ?? "", (url) =>
-                      updateHeroSlideImage(slide.id, url),
-                    )}
+                    <BannerSlideTextAndCtas
+                      slide={slide}
+                      onChange={(patch) => updateHeroSlide(slide.id, patch)}
+                    />
+                    <div>
+                      <span className={labelCls}>1. Laptop / Desktop Banner Image (1600 × 708 px)</span>
+                      <div className="mt-1">
+                        {renderImagePicker(`hero-inline-desk-${slide.id}`, slide.image ?? "", (url) =>
+                          updateHeroSlide(slide.id, { image: url || undefined }),
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <span className={labelCls}>2. Mobile Device Banner Image (800 × 1000 px, optional)</span>
+                      <div className="mt-1">
+                        {renderImagePicker(`hero-inline-mob-${slide.id}`, slide.mobileImage ?? "", (url) =>
+                          updateHeroSlide(slide.id, { mobileImage: url || undefined }),
+                        )}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -665,7 +765,7 @@ export function HomeSectionsManager() {
                     Update category circle photos right here, or edit titles &amp; multi-image galleries in Categories.
                   </p>
                   <Link
-                    href={adminScopedHref("/categories", auth?.user._id)}
+                    href={adminScopedHref("/categories", auth?.user)}
                     className="rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-[#D4AF37]"
                   >
                     Full Category Manager →
@@ -1416,13 +1516,26 @@ export function HomeSectionsManager() {
                         />
                       </label>
                       <div className="sm:col-span-2">
-                        <span className={labelCls}>Slide Image</span>
+                        <span className={labelCls}>1. Laptop / Desktop Slide Image</span>
                         <div className="mt-1">
                           {renderImagePicker(`campaign-${idx}`, slide.image, (url) =>
                             patchConfig((prev) => ({
                               ...prev,
                               campaignBanners: prev.campaignBanners.map((s, i) =>
                                 i === idx ? { ...s, image: url } : s,
+                              ),
+                            })),
+                          )}
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <span className={labelCls}>2. Mobile Device Slide Image (optional)</span>
+                        <div className="mt-1">
+                          {renderImagePicker(`campaign-mob-${idx}`, slide.mobileImage ?? "", (url) =>
+                            patchConfig((prev) => ({
+                              ...prev,
+                              campaignBanners: prev.campaignBanners.map((s, i) =>
+                                i === idx ? { ...s, mobileImage: url || undefined } : s,
                               ),
                             })),
                           )}
@@ -1724,12 +1837,23 @@ export function HomeSectionsManager() {
                     />
                   </label>
                   <div className="sm:col-span-2">
-                    <span className={labelCls}>Background Image</span>
+                    <span className={labelCls}>1. Laptop / Desktop Background Image</span>
                     <div className="mt-1">
                       {renderImagePicker("view-all-bg", config.viewAllCta.backgroundImage, (url) =>
                         patchConfig((prev) => ({
                           ...prev,
                           viewAllCta: { ...prev.viewAllCta, backgroundImage: url },
+                        })),
+                      )}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className={labelCls}>2. Mobile Device Background Image (optional)</span>
+                    <div className="mt-1">
+                      {renderImagePicker("view-all-mob-bg", config.viewAllCta.mobileBackgroundImage ?? "", (url) =>
+                        patchConfig((prev) => ({
+                          ...prev,
+                          viewAllCta: { ...prev.viewAllCta, mobileBackgroundImage: url || undefined },
                         })),
                       )}
                     </div>

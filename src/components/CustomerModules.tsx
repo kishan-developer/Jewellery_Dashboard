@@ -82,7 +82,7 @@ export function CustomerDashboardView() {
             />
           </div>
           <Link
-            href={adminScopedHref("/gold-saving-scheme", auth?.user._id)}
+            href={adminScopedHref("/gold-saving-scheme", auth?.user)}
             className="mt-4 inline-block text-xs font-semibold text-primary-dark underline underline-offset-4"
           >
             View scheme schedule

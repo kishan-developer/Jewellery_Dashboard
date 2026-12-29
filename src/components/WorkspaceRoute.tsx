@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Customers from "@/app/customers/page";
 import Orders from "@/app/orders/page";
@@ -8,21 +7,24 @@ import { ProductDetailPageView } from "@/components/ProductDetailPage";
 import { EditProductPageView, NewProductPageView } from "@/components/ProductFormPage";
 import { ProductsManager } from "@/components/ProductsManager";
 
-type Props = PageProps<"/admin/[adminId]/[[...slug]]">;
+const VALID_ROLE_SCOPES = new Set(["admin", "manager", "customer"]);
+const SAFE_USER_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 
-const SAFE_ADMIN_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
-
-export const metadata: Metadata = {
-  title: "Workspace",
-};
-
-export default async function AdminScopedPage({ params }: Props) {
-  const { adminId, slug = [] } = await params;
-  if (!SAFE_ADMIN_ID_RE.test(adminId)) {
+export function renderRoleWorkspaceRoute({
+  roleScope,
+  userId,
+  slug = [],
+}: {
+  roleScope: string;
+  userId: string;
+  slug?: string[];
+}) {
+  const normalizedRole = roleScope.trim().toLowerCase();
+  if (!VALID_ROLE_SCOPES.has(normalizedRole) || !SAFE_USER_ID_RE.test(userId)) {
     notFound();
   }
 
-  const routeKey = `${adminId}/${slug.join("/")}`;
+  const routeKey = `${normalizedRole}/${userId}/${slug.join("/")}`;
 
   if (slug.length === 0) {
     return <Overview key={routeKey} />;

@@ -5,12 +5,14 @@ export type AuthUser = {
   name: string;
   email: string;
   phone?: string;
+  sidebarPages?: string[] | null;
   role?:
     | {
         _id?: string;
         name: string;
         label?: string;
         permissions?: string[];
+        sidebarPages?: string[];
       }
     | string;
   branch?: { _id?: string; name?: string; code?: string } | string | null;

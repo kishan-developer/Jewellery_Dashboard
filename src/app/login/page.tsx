@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { authApi, useAuthSession } from "@/lib/apiClient";
 import { getScopedHomePath } from "@/lib/navigation";
 import { getAuthRoleName } from "@/lib/session";
-import { site } from "@store/lib/site";
+import { useStoreSettings } from "@/lib/useStoreSettings";
 import logo from "../../../public/Dhammawat_jewellers_logo.jpeg";
 
 function EyeToggle({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
@@ -38,6 +38,7 @@ function EyeToggle({ visible, onToggle }: { visible: boolean; onToggle: () => vo
 export default function LoginPage() {
   const router = useRouter();
   const auth = useAuthSession();
+  const { brandName } = useStoreSettings();
 
   const [mode, setMode] = useState<"login" | "update-password">("login");
   const [otpStep, setOtpStep] = useState<"request" | "verify" | "reset">("request");
@@ -58,7 +59,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!auth) return;
-    router.replace(getScopedHomePath(getAuthRoleName(auth.user.role), auth.user._id));
+    router.replace(getScopedHomePath(getAuthRoleName(auth.user.role), auth.user._id, auth.user));
   }, [auth, router]);
 
   useEffect(() => {
@@ -84,7 +85,7 @@ export default function LoginPage() {
     setSuccess(null);
     try {
       const res = await authApi.login(email.trim(), password);
-      const target = getScopedHomePath(getAuthRoleName(res.user.role), res.user._id);
+      const target = getScopedHomePath(getAuthRoleName(res.user.role), res.user._id, res.user);
       router.replace(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid email or password. Please try again.");
@@ -176,13 +177,13 @@ export default function LoginPage() {
         <div className="flex flex-col items-center text-center">
           <Image
             src={logo}
-            alt={site.name}
+            alt={brandName}
             priority
             sizes="56px"
             className="h-14 w-14 rounded-2xl object-contain shadow-sm"
           />
           <p className="mt-4 text-[11px] font-semibold tracking-[0.25em] text-primary-dark uppercase">
-            {site.name}
+            {brandName}
           </p>
           <h1 className="mt-1 text-2xl font-semibold text-ink">
             {mode === "login" ? "Dashboard Sign In" : "Update Password"}

@@ -58,6 +58,7 @@ export type HomeCampaignSlide = {
   id: string;
   href: string;
   image: string;
+  mobileImage?: string;
   alt: string;
 };
 
@@ -123,6 +124,7 @@ export type HomePageConfig = {
     ctaLabel: string;
     href: string;
     backgroundImage: string;
+    mobileBackgroundImage?: string;
     showcaseImages?: string[];
   };
   advantages: {

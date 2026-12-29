@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BannerSlideTextAndCtas, normalizeSlideCtas } from "@/components/BannerSlideTextAndCtas";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import {
   type BannerSlide,
@@ -12,16 +13,6 @@ import {
 } from "@/lib/apiClient";
 import fallbackBanners from "@store/data/banners.json";
 
-const destinationPresets = [
-  { label: "All Products", href: "/products" },
-  { label: "New Arrivals", href: "/products?collection=new" },
-  { label: "Bestsellers", href: "/products?collection=bestsellers" },
-  { label: "Rings", href: "/products?category=rings" },
-  { label: "Necklaces", href: "/products?category=necklaces" },
-  { label: "Earrings", href: "/products?category=earrings" },
-  { label: "Bracelets", href: "/products?category=bracelets" },
-];
-
 const inputCls =
   "mt-1 h-9 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm text-ink outline-none focus:border-primary focus:bg-white";
 const labelCls = "block text-[11px] font-medium tracking-wide text-muted uppercase";
@@ -32,9 +23,10 @@ export function HomeBannersManager() {
   const [library, setLibrary] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [previewIdx, setPreviewIdx] = useState(0);
+  const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
@@ -55,7 +47,9 @@ export function HomeBannersManager() {
         setSlides(loadedSlides);
 
         const uploadedUrls = (uploadRes?.items ?? []).map((u) => resolveMediaUrl(u.url)).filter(Boolean);
-        const slideUrls = loadedSlides.map((s) => s.image).filter((v): v is string => Boolean(v));
+        const slideUrls = loadedSlides
+          .flatMap((s) => [s.image, s.mobileImage])
+          .filter((v): v is string => Boolean(v));
         setLibrary(Array.from(new Set([...uploadedUrls, ...slideUrls])));
         setLoading(false);
       })
@@ -100,6 +94,8 @@ export function HomeBannersManager() {
       text: "Handcrafted BIS hallmarked jewellery for every celebration.",
       cta: "Explore collection",
       href: "/products",
+      ctas: [{ label: "Explore collection", href: "/products" }],
+      showTextOverlay: false,
       background: "from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]",
       image: library[0] ?? "/Banners/Banner_1.jpeg",
       active: true,
@@ -114,23 +110,27 @@ export function HomeBannersManager() {
     setDirty(true);
   };
 
-  const handleUploadImage = async (slideId: string, file: File | undefined) => {
+  const handleUploadImage = async (slideId: string, field: "image" | "mobileImage", file: File | undefined) => {
     if (!file) return;
     if (!auth) {
-      flashNotice("error", "Please sign in as Admin to upload banner images to Backend API.");
+      flashNotice("error", "Please sign in at /login as Admin to publish banner images.");
       return;
     }
-    setUploadingId(slideId);
+    const key = `${slideId}:${field}`;
+    setUploadingKey(key);
     try {
       const uploaded = await uploadsApi.uploadFile(file, "banners");
       const uploadedUrl = resolveMediaUrl(uploaded.url);
-      updateSlide(slideId, { image: uploadedUrl });
+      updateSlide(slideId, { [field]: uploadedUrl });
       setLibrary((prev) => (prev.includes(uploadedUrl) ? prev : [uploadedUrl, ...prev]));
-      flashNotice("success", `Uploaded ${uploadedUrl} — click "Save & Publish Live" to sync.`);
+      flashNotice(
+        "success",
+        `Uploaded ${field === "mobileImage" ? "Mobile" : "Laptop"} image — click "Save & Publish Live" to sync.`,
+      );
     } catch (error) {
       flashNotice("error", error instanceof Error ? error.message : "Image upload failed");
     } finally {
-      setUploadingId(null);
+      setUploadingKey(null);
     }
   };
 
@@ -208,36 +208,147 @@ export function HomeBannersManager() {
       {/* Live Storefront Hero Preview */}
       <Card
         title="Live Storefront Carousel Preview"
-        subtitle="Recommended banner resolution: 1600 × 708 px (JPG, PNG, or WEBP)"
+        subtitle="Laptop/Desktop recommended: 1600 × 708 px · Mobile recommended: 800 × 1000 px (or 4:5 portrait)"
         className="mt-4"
       >
+        <div className="mb-3 flex justify-end">
+          <div className="inline-flex rounded-xl border border-line bg-canvas/60 p-1 text-xs">
+            {(
+              [
+                { id: "desktop", label: "Laptop / Desktop" },
+                { id: "mobile", label: "Mobile View" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPreviewDevice(tab.id)}
+                className={`rounded-lg px-3 py-1 font-medium transition-colors ${
+                  previewDevice === tab.id ? "bg-primary text-white" : "text-muted hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
         {loading ? (
           <div className="flex aspect-[1600/708] items-center justify-center rounded-2xl bg-canvas text-sm text-muted">
             Loading banners…
           </div>
         ) : currentPreview ? (
           <div>
-            <div className="relative aspect-[1600/708] overflow-hidden rounded-2xl border border-line bg-canvas">
-              {currentPreview.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={currentPreview.image}
-                  alt={currentPreview.title}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className={`flex h-full items-center bg-gradient-to-r p-8 ${currentPreview.background}`}>
-                  <div>
-                    <p className="text-xs tracking-[0.25em] text-primary-dark uppercase">{currentPreview.eyebrow}</p>
-                    <p className="mt-2 text-2xl font-semibold sm:text-4xl">{currentPreview.title}</p>
-                    <p className="mt-2 text-sm text-muted">{currentPreview.text}</p>
-                  </div>
+            {(() => {
+              const previewImg =
+                previewDevice === "mobile"
+                  ? currentPreview.mobileImage || currentPreview.image
+                  : currentPreview.image || currentPreview.mobileImage;
+              const previewCtas = normalizeSlideCtas(currentPreview);
+              const showOverlay = Boolean(currentPreview.showTextOverlay) || !previewImg;
+              const align = currentPreview.textAlign ?? "center";
+              const fontCls =
+                currentPreview.fontStyle === "serif"
+                  ? "font-serif"
+                  : currentPreview.fontStyle === "display"
+                    ? "font-sans uppercase tracking-wide"
+                    : "font-sans";
+              const resolvedTextColor = currentPreview.textColor || (previewImg ? "#FFFFFF" : "#1F1B16");
+              const resolvedBtnBg = currentPreview.buttonBgColor || "#D4AF37";
+              const resolvedBtnText = currentPreview.buttonTextColor || "#0A0A0A";
+              const containerAlignCls =
+                align === "left"
+                  ? "items-end justify-start text-left md:items-center"
+                  : align === "right"
+                    ? "items-end justify-end text-right md:items-center"
+                    : "items-center justify-center text-center";
+              const ctaAlignCls =
+                align === "left" ? "justify-start" : align === "right" ? "justify-end" : "justify-center";
+              const scrimCls = !previewImg
+                ? ""
+                : align === "left"
+                  ? "bg-gradient-to-t from-black/75 via-black/40 to-transparent md:bg-gradient-to-r md:from-black/75 md:via-black/45 md:to-transparent"
+                  : align === "right"
+                    ? "bg-gradient-to-t from-black/75 via-black/40 to-transparent md:bg-gradient-to-l md:from-black/75 md:via-black/45 md:to-transparent"
+                    : "bg-black/45 bg-gradient-to-t from-black/75 via-black/35 to-black/25";
+              return (
+                <div
+                  className={`relative overflow-hidden rounded-2xl border border-line bg-canvas ${
+                    previewDevice === "mobile" ? "mx-auto aspect-[4/5] max-w-xs" : "aspect-[1600/708]"
+                  }`}
+                >
+                  {previewImg ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={previewImg}
+                      alt={currentPreview.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className={`h-full w-full bg-gradient-to-r ${currentPreview.background}`} />
+                  )}
+
+                  {showOverlay && (
+                    <div className={`absolute inset-0 flex ${containerAlignCls} ${scrimCls} p-5 sm:p-8`}>
+                      <div className={`max-w-lg ${fontCls}`} style={{ color: resolvedTextColor }}>
+                        {currentPreview.eyebrow && (
+                          <p
+                            className="text-[11px] font-semibold tracking-[0.22em] uppercase opacity-90"
+                            style={{ color: resolvedBtnBg }}
+                          >
+                            {currentPreview.eyebrow}
+                          </p>
+                        )}
+                        {currentPreview.title && (
+                          <p className="mt-1.5 text-xl leading-tight font-semibold sm:text-3xl">
+                            {currentPreview.title}
+                          </p>
+                        )}
+                        {currentPreview.text && (
+                          <p className="mt-1.5 text-xs opacity-90 sm:text-sm">
+                            {currentPreview.text}
+                          </p>
+                        )}
+                        {previewCtas.length > 0 && (
+                          <div className={`mt-3 flex flex-wrap gap-2 ${ctaAlignCls}`}>
+                            {previewCtas.map((btn, btnIdx) => (
+                              <span
+                                key={btnIdx}
+                                style={
+                                  btnIdx === 0
+                                    ? { backgroundColor: resolvedBtnBg, color: resolvedBtnText }
+                                    : btnIdx === 1
+                                      ? {
+                                          borderColor: resolvedBtnBg,
+                                          color: resolvedTextColor,
+                                          backgroundColor: "rgba(10,10,10,0.35)",
+                                        }
+                                      : {
+                                          borderColor: resolvedTextColor,
+                                          color: resolvedTextColor,
+                                          backgroundColor: "rgba(10,10,10,0.25)",
+                                        }
+                                }
+                                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                                  btnIdx === 0 ? "shadow" : "border"
+                                }`}
+                              >
+                                {btn.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <span className="absolute top-3 left-3 rounded-full bg-obsidian/80 px-3 py-1 text-[11px] font-medium text-gold-light">
+                    {previewDevice === "mobile" ? "Mobile" : "Laptop"} ·{" "}
+                    {showOverlay ? "With Text & CTAs" : "Image Only"} · Slide {safePreviewIndex + 1} of{" "}
+                    {activeSlides.length}
+                  </span>
                 </div>
-              )}
-              <span className="absolute top-3 left-3 rounded-full bg-obsidian/80 px-3 py-1 text-[11px] font-medium text-gold-light">
-                Slide {safePreviewIndex + 1} of {activeSlides.length} · Links to {currentPreview.href}
-              </span>
-            </div>
+              );
+            })()}
 
             {activeSlides.length > 1 && (
               <div className="mt-3 flex items-center justify-between gap-3">
@@ -347,141 +458,125 @@ export function HomeBannersManager() {
             </div>
 
             <div className="mt-4 grid gap-5 lg:grid-cols-12">
-              {/* Banner Image Upload & Library */}
-              <div className="lg:col-span-5">
-                <div className="relative aspect-[1600/708] overflow-hidden rounded-xl border border-line bg-canvas">
-                  {slide.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={slide.image} alt={slide.title} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-xs text-muted">
-                      Text-only banner (no image)
-                    </div>
-                  )}
+              {/* Dual Banner Images: Laptop/Desktop & Mobile Device */}
+              <div className="space-y-4 lg:col-span-6">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {(
+                    [
+                      {
+                        field: "image" as const,
+                        title: "Laptop / Desktop Image",
+                        hint: "Wide ratio 1600 × 708 px",
+                        aspectCls: "aspect-[1600/708]",
+                        value: slide.image,
+                      },
+                      {
+                        field: "mobileImage" as const,
+                        title: "Mobile Device Image",
+                        hint: "Portrait 4:5 (falls back to laptop if empty)",
+                        aspectCls: "aspect-[4/5] max-h-40 mx-auto",
+                        value: slide.mobileImage,
+                      },
+                    ] as const
+                  ).map((slot) => {
+                    const uploadKey = `${slide.id}:${slot.field}`;
+                    return (
+                      <div key={slot.field} className="rounded-xl border border-line bg-canvas/40 p-3">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-ink">{slot.title}</span>
+                          <span className="text-[10px] text-muted">{slot.hint}</span>
+                        </div>
+                        <div className={`relative overflow-hidden rounded-lg border border-line bg-canvas ${slot.aspectCls}`}>
+                          {slot.value ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={slot.value} alt={`${slide.title} ${slot.title}`} className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full min-h-24 items-center justify-center px-2 text-center text-[11px] text-muted">
+                              {slot.field === "mobileImage" ? "Uses laptop image on mobile" : "No laptop image"}
+                            </div>
+                          )}
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                          <label className="inline-flex cursor-pointer items-center rounded-lg bg-tint px-2.5 py-1.5 text-[11px] font-semibold text-primary-dark transition-colors hover:bg-primary hover:text-white">
+                            {uploadingKey === uploadKey ? "Uploading…" : `Upload ${slot.field === "mobileImage" ? "Mobile" : "Laptop"}`}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/avif"
+                              disabled={uploadingKey === uploadKey}
+                              onChange={(e) => {
+                                void handleUploadImage(slide.id, slot.field, e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                              className="sr-only"
+                            />
+                          </label>
+                          {slot.value && (
+                            <button
+                              type="button"
+                              onClick={() => updateSlide(slide.id, { [slot.field]: undefined })}
+                              className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] text-muted hover:text-ink"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        {library.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {library.slice(0, 6).map((imgPath) => {
+                              const selected = slot.value === imgPath;
+                              return (
+                                <button
+                                  key={`${slot.field}-${imgPath}`}
+                                  type="button"
+                                  onClick={() => updateSlide(slide.id, { [slot.field]: imgPath })}
+                                  className={`overflow-hidden rounded border transition-all ${
+                                    selected ? "border-primary ring-2 ring-primary/30" : "border-line opacity-75 hover:opacity-100"
+                                  }`}
+                                  title={`Use for ${slot.title}`}
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={imgPath} alt={imgPath} className="h-7 w-11 object-cover" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex cursor-pointer items-center rounded-xl bg-tint px-3.5 py-2 text-xs font-semibold text-primary-dark transition-colors hover:bg-primary hover:text-white">
-                    {uploadingId === slide.id ? "Uploading…" : "Upload New Image"}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      disabled={uploadingId === slide.id}
-                      onChange={(e) => {
-                        handleUploadImage(slide.id, e.target.files?.[0]);
-                        e.target.value = "";
-                      }}
-                      className="sr-only"
-                    />
-                  </label>
-                  {slide.image && (
-                    <button
-                      type="button"
-                      onClick={() => updateSlide(slide.id, { image: undefined })}
-                      className="rounded-xl border border-line px-3 py-2 text-xs text-muted hover:text-ink"
-                    >
-                      Clear Image
-                    </button>
-                  )}
-                </div>
-
-                {library.length > 0 && (
-                  <div className="mt-3">
-                    <p className="text-[11px] font-medium text-muted uppercase">Or choose from existing banners</p>
-                    <div className="mt-1.5 flex flex-wrap gap-2">
-                      {library.map((imgPath) => {
-                        const selected = slide.image === imgPath;
-                        return (
-                          <button
-                            key={imgPath}
-                            type="button"
-                            onClick={() => updateSlide(slide.id, { image: imgPath })}
-                            className={`overflow-hidden rounded-lg border transition-all ${
-                              selected ? "border-primary ring-2 ring-primary/30" : "border-line opacity-75 hover:opacity-100"
-                            }`}
-                            title={imgPath}
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={imgPath} alt={imgPath} className="h-10 w-20 object-cover" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </div>
 
-              {/* Banner Metadata Fields */}
-              <div className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
-                <label className={labelCls}>
-                  Banner Title (Alt Text / Heading)
-                  <input
-                    type="text"
-                    value={slide.title}
-                    onChange={(e) => updateSlide(slide.id, { title: e.target.value })}
-                    className={inputCls}
-                  />
-                </label>
+              {/* Banner Text, Overlay Mode & Multiple CTAs + Image URLs */}
+              <div className="space-y-3 lg:col-span-6">
+                <BannerSlideTextAndCtas
+                  slide={slide}
+                  onChange={(patch) => updateSlide(slide.id, patch)}
+                />
 
-                <label className={labelCls}>
-                  Destination Link
-                  <input
-                    type="text"
-                    list={`banner-links-${slide.id}`}
-                    value={slide.href}
-                    onChange={(e) => updateSlide(slide.id, { href: e.target.value })}
-                    placeholder="/products"
-                    className={`${inputCls} font-mono text-xs`}
-                  />
-                  <datalist id={`banner-links-${slide.id}`}>
-                    {destinationPresets.map((preset) => (
-                      <option key={preset.href} value={preset.href}>
-                        {preset.label}
-                      </option>
-                    ))}
-                  </datalist>
-                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={labelCls}>
+                    Laptop Image Path / URL
+                    <input
+                      type="text"
+                      value={slide.image ?? ""}
+                      onChange={(e) => updateSlide(slide.id, { image: e.target.value || undefined })}
+                      placeholder="/Banners/Banner_1.jpeg"
+                      className={`${inputCls} font-mono text-xs`}
+                    />
+                  </label>
 
-                <label className={labelCls}>
-                  Eyebrow Label
-                  <input
-                    type="text"
-                    value={slide.eyebrow}
-                    onChange={(e) => updateSlide(slide.id, { eyebrow: e.target.value })}
-                    className={inputCls}
-                  />
-                </label>
-
-                <label className={labelCls}>
-                  CTA Button Text (Fallback)
-                  <input
-                    type="text"
-                    value={slide.cta}
-                    onChange={(e) => updateSlide(slide.id, { cta: e.target.value })}
-                    className={inputCls}
-                  />
-                </label>
-
-                <label className={`${labelCls} sm:col-span-2`}>
-                  Subtitle / Accessibility Description
-                  <input
-                    type="text"
-                    value={slide.text}
-                    onChange={(e) => updateSlide(slide.id, { text: e.target.value })}
-                    className={inputCls}
-                  />
-                </label>
-
-                <label className={`${labelCls} sm:col-span-2`}>
-                  Image Path / URL
-                  <input
-                    type="text"
-                    value={slide.image ?? ""}
-                    onChange={(e) => updateSlide(slide.id, { image: e.target.value })}
-                    placeholder="/Banners/Banner_1.jpeg"
-                    className={`${inputCls} font-mono text-xs`}
-                  />
-                </label>
+                  <label className={labelCls}>
+                    Mobile Image Path / URL
+                    <input
+                      type="text"
+                      value={slide.mobileImage ?? ""}
+                      onChange={(e) => updateSlide(slide.id, { mobileImage: e.target.value || undefined })}
+                      placeholder="/Banners/mobile_banner.jpeg (optional)"
+                      className={`${inputCls} font-mono text-xs`}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </section>

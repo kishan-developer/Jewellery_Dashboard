@@ -168,21 +168,43 @@ export function AdvancedSpecsSection({
           </label>
           <label className={builderLabelCls}>
             Purity Mark
-            <input
-              type="text"
+            <select
               value={purityMark}
-              readOnly
-              className={`${builderInputCls} cursor-not-allowed opacity-75`}
-            />
+              onChange={(e) => onFieldChange("purityKarat", e.target.value)}
+              className={builderInputCls}
+            >
+              <option value="">Select purity mark</option>
+              {!["24K", "22K", "18K", "14K", "999", "925"].includes(purityMark) && purityMark && (
+                <option value={purityMark}>{purityMark}</option>
+              )}
+              <option value="24K">24K (99.9%)</option>
+              <option value="22K">22K (91.6%)</option>
+              <option value="18K">18K (75.0%)</option>
+              <option value="14K">14K (58.5%)</option>
+              <option value="999">999 Fine Silver</option>
+              <option value="925">925 Sterling Silver</option>
+            </select>
           </label>
           <label className={builderLabelCls}>
             Primary Metal Label
             <input
               type="text"
+              list="primary-metal-label-presets"
               value={metalLabel}
-              readOnly
-              className={`${builderInputCls} cursor-not-allowed opacity-75`}
+              onChange={(e) => onFieldChange("metal", e.target.value)}
+              placeholder="e.g. 22K Yellow Gold / 18K Rose Gold"
+              className={builderInputCls}
             />
+            <datalist id="primary-metal-label-presets">
+              <option value="24K Yellow Gold" />
+              <option value="22K Yellow Gold" />
+              <option value="18K Rose Gold" />
+              <option value="18K Yellow Gold" />
+              <option value="18K White Gold" />
+              <option value="14K Yellow Gold" />
+              <option value="925 Sterling Silver" />
+              <option value="999 Fine Silver" />
+            </datalist>
           </label>
         </div>
       </SpecGroup>

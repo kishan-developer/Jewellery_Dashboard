@@ -6,7 +6,6 @@ import { ProductImagesEditor } from "@/components/product-builder/ProductImagesE
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
 import { categorySales, monthly, totals } from "@/lib/analytics";
 import {
-  branchesApi,
   financeApi,
   isAuthenticated,
   metalRatesApi,
@@ -16,7 +15,7 @@ import {
   uploadsApi,
   useAuthSession,
 } from "@/lib/apiClient";
-import { bankAccountsData, branchesData, stockRecords, transactionsData } from "@/lib/dashboardData";
+import { bankAccountsData, stockRecords, transactionsData } from "@/lib/dashboardData";
 import { formatCompact, formatNumber, formatPrice } from "@/lib/format";
 import { previewRepricedProduct, repriceAllManagedProducts, useManagedProducts } from "@/lib/productStore";
 import initialGoldRates from "@store/data/gold-rates.json";
@@ -27,6 +26,7 @@ import type {
   OtherMetalRateUnit,
 } from "@store/lib/goldPricing";
 import { site } from "@store/lib/site";
+import { publishStoreSettings } from "@/lib/useStoreSettings";
 
 type LedgerPaymentMethod = "Razorpay" | "Cash" | "UPI" | "Card" | "Bank";
 type LedgerTxnType = "Sale" | "Advance" | "Cash Receipt" | "Cash Outflow" | "Purchase" | "Expense" | "Refund";
@@ -2118,143 +2118,40 @@ export function GoldRateSettingsView() {
   );
 }
 
-export function BranchManagementView() {
-  const auth = useAuthSession();
-  const [branches, setBranches] = useState(branchesData);
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [manager, setManager] = useState("");
-
-  useEffect(() => {
-    if (!auth) return;
-    branchesApi
-      .list()
-      .then((res) => {
-        const list = (res.items ?? res.data ?? []) as Record<string, unknown>[];
-        if (list.length > 0) {
-          setBranches(
-            list.map((b) => ({
-              id: String(b.code ?? b._id),
-              name: String(b.name ?? ""),
-              city: "Lucknow",
-              address: String(b.address ?? "Lucknow, Uttar Pradesh"),
-              manager: "Assigned Manager",
-              staffCount: 8,
-              vaultItems: 120,
-              status: "Open" as const,
-            })),
-          );
-        }
-      })
-      .catch(() => {});
-  }, [auth]);
-
-  const addBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    const code = `BR-LKO-0${branches.length + 1}`;
-    if (auth) {
-      try {
-        await branchesApi.create({
-          name: name.trim(),
-          code,
-          address: address.trim() || "Lucknow, Uttar Pradesh",
-        });
-      } catch {}
-    }
-    setBranches((prev) => [
-      ...prev,
-      {
-        id: code,
-        name: name.trim(),
-        city: "Lucknow",
-        address: address.trim() || "Lucknow, Uttar Pradesh",
-        manager: manager.trim() || "Unassigned",
-        staffCount: 0,
-        vaultItems: 0,
-        status: "Open",
-      },
-    ]);
-    setName("");
-    setAddress("");
-    setManager("");
-  };
-
-  return (
-    <>
-      <PageHeader title="Branch Management" subtitle="Manage Lucknow showrooms, vaults, and assigned branch managers" />
-
-      <form onSubmit={addBranch} className="card mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <input
-          type="text"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="New branch name (e.g. Alambagh)"
-          className="h-10 rounded-xl border border-line bg-canvas/50 px-3 text-sm"
-        />
-        <input
-          type="text"
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          placeholder="Street address"
-          className="h-10 rounded-xl border border-line bg-canvas/50 px-3 text-sm"
-        />
-        <input
-          type="text"
-          value={manager}
-          onChange={(e) => setManager(e.target.value)}
-          placeholder="Branch manager"
-          className="h-10 rounded-xl border border-line bg-canvas/50 px-3 text-sm"
-        />
-        <button type="submit" className="h-10 rounded-xl bg-primary text-xs font-semibold text-white hover:bg-primary-dark">
-          + Add Branch
-        </button>
-      </form>
-
-      <div className="grid gap-4 md:grid-cols-3">
-        {branches.map((branch) => (
-          <Card key={branch.id} title={branch.name} subtitle={branch.id}>
-            <p className="text-xs text-muted">{branch.address}</p>
-            <dl className="mt-4 space-y-2 border-t border-line pt-3 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-muted">Manager</dt>
-                <dd className="font-semibold">{branch.manager}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Staff</dt>
-                <dd>{branch.staffCount} members</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Vault Stock</dt>
-                <dd>{branch.vaultItems} pieces</dd>
-              </div>
-            </dl>
-          </Card>
-        ))}
-      </div>
-    </>
-  );
-}
-
 const SETTINGS_META: Record<
-  "store" | "invoice" | "tax" | "notification" | "backup",
+  "store" | "invoice" | "notification" | "backup",
   {
     title: string;
     subtitle: string;
-    fields: { key: string; label: string; defaultValue: string }[];
+    fields: { key: string; label: string; defaultValue: string; group?: string; span?: "full" }[];
   }
 > = {
   store: {
     title: "Store Settings",
-    subtitle: "Brand identity, Lucknow flagship contact details, Razorpay API keys, and storefront preferences",
+    subtitle: "Brand profile, showroom address, Google Maps pin, GST & BIS compliance, and Razorpay keys",
     fields: [
-      { key: "brandName", label: "Brand Name", defaultValue: site.name },
-      { key: "email", label: "Support Email", defaultValue: site.email },
-      { key: "phone", label: "Contact Phone", defaultValue: site.phone },
-      { key: "city", label: "Flagship City", defaultValue: "Lucknow" },
-      { key: "razorpayKeyId", label: "Razorpay API Key ID (rzp_test_... / rzp_live_...)", defaultValue: "" },
-      { key: "razorpayKeySecret", label: "Razorpay Secret Key (leave blank to keep existing)", defaultValue: "" },
+      { key: "brandName", label: "Brand / Company Name", defaultValue: site.name, group: "Brand & Contact" },
+      { key: "tagline", label: "Brand Tagline", defaultValue: site.description, group: "Brand & Contact" },
+      { key: "email", label: "Support & Admin Alert Email", defaultValue: site.email, group: "Brand & Contact" },
+      { key: "phone", label: "Contact Phone Number", defaultValue: site.phone, group: "Brand & Contact" },
+      { key: "whatsapp", label: "WhatsApp Business Number (with country code)", defaultValue: site.whatsapp, group: "Brand & Contact" },
+      { key: "hours", label: "Showroom Opening Hours", defaultValue: "Mon – Sun · 11:00 AM – 8:30 PM", group: "Brand & Contact" },
+
+      { key: "city", label: "Flagship City", defaultValue: "Lucknow", group: "Showroom Location & Map Pin" },
+      { key: "address", label: "Full Showroom Address", defaultValue: "Flagship Showroom, Mahatma Gandhi Marg, Hazratganj, Lucknow, Uttar Pradesh 226001", group: "Showroom Location & Map Pin", span: "full" },
+      { key: "gmbMapUrl", label: "Google Business Map Pin URL (gmbMapUrl)", defaultValue: "https://www.google.com/maps/search/?api=1&query=Hazratganj+Lucknow+Uttar+Pradesh+226001", group: "Showroom Location & Map Pin", span: "full" },
+      { key: "gmbEmbedUrl", label: "Google Maps Embed Iframe URL (gmbEmbedUrl)", defaultValue: "https://maps.google.com/maps?q=Hazratganj%2C+Lucknow%2C+Uttar+Pradesh+226001&t=&z=15&ie=UTF8&iwloc=&output=embed", group: "Showroom Location & Map Pin", span: "full" },
+
+      { key: "gstin", label: "GSTIN Number", defaultValue: "09AAACD4120F1Z5", group: "GST, Hallmark & Operations" },
+      { key: "stateCode", label: "GST State Code", defaultValue: "09", group: "GST, Hallmark & Operations" },
+      { key: "bisRegistration", label: "BIS Hallmark Reg. No.", defaultValue: "HM/C-81904421", group: "GST, Hallmark & Operations" },
+      { key: "invoicePrefix", label: "Tax Invoice Prefix", defaultValue: "DJ-LKO-", group: "GST, Hallmark & Operations" },
+      { key: "defaultGoldGstPercent", label: "Default Gold / Silver GST (%)", defaultValue: "3", group: "GST, Hallmark & Operations" },
+      { key: "makingGstPercent", label: "Making Charge GST (%)", defaultValue: "5", group: "GST, Hallmark & Operations" },
+      { key: "lowStockThreshold", label: "Low Stock Alert Threshold (pcs)", defaultValue: "3", group: "GST, Hallmark & Operations" },
+
+      { key: "razorpayKeyId", label: "Razorpay API Key ID (rzp_test_... / rzp_live_...)", defaultValue: "", group: "Payment Gateway (Razorpay)" },
+      { key: "razorpayKeySecret", label: "Razorpay Secret Key (leave blank to keep existing)", defaultValue: "", group: "Payment Gateway (Razorpay)" },
     ],
   },
   invoice: {
@@ -2265,16 +2162,6 @@ const SETTINGS_META: Record<
       { key: "gstin", label: "GSTIN", defaultValue: "09AAACD4120F1Z5" },
       { key: "bisRegistration", label: "BIS Registration", defaultValue: "HM/C-81904421" },
       { key: "invoiceFooter", label: "Invoice Footer", defaultValue: "15-day return & lifetime exchange on BIS hallmarked jewellery." },
-    ],
-  },
-  tax: {
-    title: "Tax Settings",
-    subtitle: "Standard Indian GST slabs applied across bullion, ornaments, and making charges",
-    fields: [
-      { key: "defaultGoldGstPercent", label: "Gold & Silver Jewellery GST (%)", defaultValue: "3" },
-      { key: "makingGstPercent", label: "Making / Job Work GST (%)", defaultValue: "5" },
-      { key: "defaultHsn", label: "Default HSN Code", defaultValue: "7113" },
-      { key: "stateCode", label: "State Code (Uttar Pradesh)", defaultValue: "09" },
     ],
   },
   notification: {
@@ -2302,7 +2189,7 @@ const SETTINGS_META: Record<
 export function SettingsFormView({
   kind,
 }: {
-  kind: "store" | "invoice" | "tax" | "notification" | "backup";
+  kind: "store" | "invoice" | "notification" | "backup";
 }) {
   const auth = useAuthSession();
   const meta = SETTINGS_META[kind];
@@ -2358,9 +2245,24 @@ export function SettingsFormView({
         ...(kind === "store"
           ? {
               ...(values.brandName?.trim() ? { brandName: values.brandName.trim() } : {}),
+              ...(values.tagline?.trim() ? { tagline: values.tagline.trim() } : {}),
               ...(values.email?.trim() ? { email: values.email.trim() } : {}),
               ...(values.phone?.trim() ? { phone: values.phone.trim() } : {}),
+              ...(values.whatsapp?.trim() ? { whatsapp: values.whatsapp.trim() } : {}),
+              ...(values.hours?.trim() ? { hours: values.hours.trim() } : {}),
               ...(values.city?.trim() ? { city: values.city.trim() } : {}),
+              ...(values.address?.trim() ? { address: values.address.trim() } : {}),
+              ...(values.gmbMapUrl?.trim() ? { gmbMapUrl: values.gmbMapUrl.trim() } : {}),
+              ...(values.gmbEmbedUrl?.trim() ? { gmbEmbedUrl: values.gmbEmbedUrl.trim() } : {}),
+              ...(values.gstin?.trim() ? { gstin: values.gstin.trim().toUpperCase() } : {}),
+              ...(values.stateCode?.trim() ? { stateCode: values.stateCode.trim().slice(0, 10) } : {}),
+              ...(values.bisRegistration?.trim()
+                ? { bisRegistration: values.bisRegistration.trim() }
+                : {}),
+              ...(values.invoicePrefix?.trim() ? { invoicePrefix: values.invoicePrefix.trim() } : {}),
+              defaultGoldGstPercent: Math.max(0, Math.min(28, Number(values.defaultGoldGstPercent) || 3)),
+              makingGstPercent: Math.max(0, Math.min(28, Number(values.makingGstPercent) || 5)),
+              lowStockThreshold: Math.max(0, Math.round(Number(values.lowStockThreshold) || 3)),
               razorpayKeyId: (values.razorpayKeyId ?? "").trim(),
               ...(values.razorpayKeySecret?.trim()
                 ? { razorpayKeySecret: values.razorpayKeySecret.trim() }
@@ -2376,19 +2278,13 @@ export function SettingsFormView({
                 : {}),
             }
           : {}),
-        ...(kind === "tax"
-          ? {
-              defaultGoldGstPercent: Math.max(0, Math.min(28, Number(values.defaultGoldGstPercent) || 3)),
-              makingGstPercent: Math.max(0, Math.min(28, Number(values.makingGstPercent) || 5)),
-              ...(values.stateCode?.trim() ? { stateCode: values.stateCode.trim().slice(0, 10) } : {}),
-            }
-          : {}),
         ...(kind === "notification" && values.lowStockThreshold !== undefined
           ? { lowStockThreshold: Math.max(0, Math.round(Number(values.lowStockThreshold) || 3)) }
           : {}),
       };
 
       const res = await settingsApi.update(payload);
+      publishStoreSettings(res);
       setRazorpayConfigured(Boolean(res.razorpayConfigured));
       setRazorpaySecretSet(Boolean(res.razorpayKeySecretSet || res.razorpayConfigured));
       if (kind === "store") {
@@ -2542,29 +2438,44 @@ export function SettingsFormView({
         </div>
       )}
 
-      <form onSubmit={handleSave} className="card max-w-3xl">
-        <div className="grid gap-4 sm:grid-cols-2">
-          {meta.fields.map((field) => (
-            <label key={field.key} className="text-xs font-medium text-muted uppercase">
-              {field.label}
-              <input
-                type={field.key === "razorpayKeySecret" ? "password" : "text"}
-                autoComplete={field.key === "razorpayKeySecret" ? "new-password" : undefined}
-                placeholder={
-                  field.key === "razorpayKeySecret"
-                    ? razorpaySecretSet
-                      ? "•••••••••••• (saved — leave blank to keep)"
-                      : "Enter Razorpay Secret Key"
-                    : undefined
-                }
-                value={values[field.key] ?? field.defaultValue}
-                onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                className="mt-1.5 h-10 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm font-medium text-ink outline-none focus:border-primary"
-              />
-            </label>
-          ))}
-        </div>
-        <div className="mt-5 flex items-center justify-end gap-3">
+      <form onSubmit={handleSave} className="card max-w-4xl space-y-6">
+        {Array.from(new Set(meta.fields.map((f) => f.group || "General"))).map((groupName) => {
+          const groupFields = meta.fields.filter((f) => (f.group || "General") === groupName);
+          return (
+            <div key={groupName} className="space-y-3 border-b border-line/70 pb-5 last:border-b-0 last:pb-0">
+              {meta.fields.some((f) => Boolean(f.group)) && (
+                <h3 className="text-xs font-bold tracking-wider text-primary-dark uppercase">{groupName}</h3>
+              )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {groupFields.map((field) => (
+                  <label
+                    key={field.key}
+                    className={`text-xs font-medium text-muted uppercase ${
+                      field.span === "full" ? "sm:col-span-2" : ""
+                    }`}
+                  >
+                    {field.label}
+                    <input
+                      type={field.key === "razorpayKeySecret" ? "password" : "text"}
+                      autoComplete={field.key === "razorpayKeySecret" ? "new-password" : undefined}
+                      placeholder={
+                        field.key === "razorpayKeySecret"
+                          ? razorpaySecretSet
+                            ? "•••••••••••• (saved — leave blank to keep)"
+                            : "Enter Razorpay Secret Key"
+                          : undefined
+                      }
+                      value={values[field.key] ?? field.defaultValue}
+                      onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                      className="mt-1.5 h-10 w-full rounded-xl border border-line bg-canvas/50 px-3 text-sm font-medium text-ink outline-none focus:border-primary"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        <div className="flex items-center justify-end gap-3 pt-1">
           <button
             type="submit"
             disabled={saving}

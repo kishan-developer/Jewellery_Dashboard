@@ -78,6 +78,7 @@ export const roles: Role[] = [
       ]),
       group("Jewellery Management", "gem", [
         allProducts,
+        "Product Reviews",
         "Categories",
         "Collections",
         "Home Page",
@@ -91,6 +92,7 @@ export const roles: Role[] = [
       group("Inventory Management", "box", inventory),
       group("Sales & Purchases", "cart", [
         allSales,
+        "Offers & Coupons",
         "Sales Returns",
         "Purchase Orders",
         "Purchase History",
@@ -101,10 +103,8 @@ export const roles: Role[] = [
       group("Finance & Accounts", "wallet", finance),
       group("Settings", "sliders", [
         "Store Settings",
-        "Branch Management",
         "Gold Rate Settings",
         "Invoice Settings",
-        "Tax Settings",
         "Notification Settings",
         "Backup & Security",
       ]),
@@ -119,8 +119,12 @@ export const roles: Role[] = [
       group("Customers & Products", "gem", [
         link("Customer Management", "/customers"),
         link("Jewellery Products", "/products"),
+        "Product Reviews",
+        "Categories",
+        "Collections",
+        "Support & Complaints",
       ]),
-      group("Inventory", "box", ["Inventory Overview", "Stock Requests", "Stock Transfers"]),
+      group("Inventory", "box", ["Inventory Overview", "Low Stock Alerts", "Stock Requests", "Stock Transfers"]),
       group("Sales & Purchases", "cart", [
         link("Sales Orders", "/orders"),
         "Purchase Requests",
@@ -179,41 +183,197 @@ export function normalizeRoleId(roleName?: string | null): string {
   return key ? "manager" : "customer";
 }
 
+export type AdminSidebarPermissionItem = {
+  label: string;
+  href: string;
+  subpageNote?: string;
+};
+
+export type AdminSidebarPermissionSection = {
+  title: string;
+  icon: keyof typeof icons;
+  items: AdminSidebarPermissionItem[];
+};
+
+const ADMIN_SUBPAGES: Record<string, AdminSidebarPermissionItem[]> = {
+  "/products": [
+    {
+      label: "Add Product",
+      href: "/products/new",
+      subpageNote: "Create new jewellery item subpage",
+    },
+  ],
+};
+
+export function getAdminSidebarPermissionSections(): AdminSidebarPermissionSection[] {
+  const adminRole = roles.find((r) => r.id === "admin") ?? roles[0];
+  return adminRole.groups.map((section) => ({
+    title: section.title,
+    icon: section.icon,
+    items: section.items.flatMap((item) => {
+      const base: AdminSidebarPermissionItem = {
+        label: item.label,
+        href: item.href,
+        ...(item.href === "/products" ? { subpageNote: "Catalog list, details & edit" } : {}),
+      };
+      return [base, ...(ADMIN_SUBPAGES[item.href] ?? [])];
+    }),
+  }));
+}
+
+export function getAllAdminSidebarHrefs(): string[] {
+  return getAdminSidebarPermissionSections().flatMap((section) => section.items.map((item) => item.href));
+}
+
+export const DEFAULT_MANAGER_SIDEBAR_PAGES = [
+  "/",
+  "/business-analytics",
+  "/notifications",
+  "/customers",
+  "/support-and-complaints",
+  "/products",
+  "/products/new",
+  "/product-reviews",
+  "/categories",
+  "/collections",
+  "/home-banners",
+  "/stock-overview",
+  "/low-stock-alerts",
+  "/stock-transfers",
+  "/orders",
+  "/sales-returns",
+  "/purchase-orders",
+  "/supplier-management",
+  "/repair-orders",
+  "/exchange-management",
+  "/expenses",
+];
+
+type RoleLikeObj = { name?: string; label?: string; role?: string; slug?: string; sidebarPages?: string[] };
+type ScopedUserArg =
+  | string
+  | { _id?: string; sidebarPages?: string[] | null; role?: RoleLikeObj | string | null }
+  | null
+  | undefined;
+
+function extractRoleName(userOrRole?: ScopedUserArg | RoleLikeObj | string | null): string | null {
+  if (!userOrRole) return null;
+  if (typeof userOrRole === "string") return userOrRole;
+  if ("role" in userOrRole && userOrRole.role !== undefined) {
+    const r = userOrRole.role;
+    if (!r) return null;
+    if (typeof r === "string") return r;
+    return r.name || r.slug || r.role || r.label || null;
+  }
+  const obj = userOrRole as RoleLikeObj;
+  return obj.name || obj.slug || obj.role || obj.label || null;
+}
+
+export function getEffectiveSidebarPages(user?: ScopedUserArg): string[] | null {
+  if (!user || typeof user === "string") return null;
+  const roleId = normalizeRoleId(extractRoleName(user));
+  if (roleId !== "manager") return null;
+  if (Array.isArray(user.sidebarPages)) {
+    return user.sidebarPages;
+  }
+  const rolePages = typeof user.role === "object" && user.role ? user.role.sidebarPages : undefined;
+  if (Array.isArray(rolePages) && rolePages.length > 0 && !rolePages.includes("*")) {
+    return rolePages;
+  }
+  return null;
+}
+
+export function getRoleNavGroupsForUser(user?: ScopedUserArg): NavGroup[] {
+  const role = getRoleConfig(extractRoleName(user));
+  if (role.id !== "manager") return role.groups;
+
+  const customPages = getEffectiveSidebarPages(user);
+  if (!customPages) return role.groups;
+
+  const allowedSet = new Set(customPages);
+  const adminRole = roles.find((r) => r.id === "admin") ?? roles[0];
+
+  return adminRole.groups
+    .map((section) => {
+      const items: NavItem[] = [];
+      for (const item of section.items) {
+        if (allowedSet.has(item.href)) {
+          items.push(item);
+        } else if (item.href === "/products" && allowedSet.has("/products/new")) {
+          items.push({ label: "Add Product", href: "/products/new" });
+        }
+      }
+      return { ...section, items };
+    })
+    .filter((section) => section.items.length > 0);
+}
+
 export function getRoleConfig(roleName?: string | null): Role {
   const id = normalizeRoleId(roleName);
   return roles.find((role) => role.id === id) ?? roles[roles.length - 1];
 }
 
-export function getRoleHomePath(roleName?: string | null): string {
-  const role = getRoleConfig(roleName);
-  return role.groups[0]?.items[0]?.href ?? "/";
+export function getRoleHomePath(roleName?: string | null, user?: ScopedUserArg): string {
+  const groups = user && typeof user !== "string" ? getRoleNavGroupsForUser(user) : getRoleConfig(roleName).groups;
+  return groups[0]?.items[0]?.href ?? "/";
 }
 
-export function parseAdminScopedPath(pathname: string): { adminId: string | null; innerPath: string } {
+export function parseAdminScopedPath(pathname: string): {
+  urlRole: "admin" | "manager" | "customer" | null;
+  adminId: string | null;
+  innerPath: string;
+} {
   const normalized = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname || "/";
-  const match = normalized.match(/^\/admin\/([^/]+)(\/.*)?$/);
-  if (!match) return { adminId: null, innerPath: normalized };
+  const match = normalized.match(/^\/(admin|manager|customer)\/([^/]+)(\/.*)?$/);
+  if (!match) return { urlRole: null, adminId: null, innerPath: normalized };
   return {
-    adminId: decodeURIComponent(match[1]),
-    innerPath: match[2] && match[2].length > 0 ? match[2] : "/",
+    urlRole: match[1] as "admin" | "manager" | "customer",
+    adminId: decodeURIComponent(match[2]),
+    innerPath: match[3] && match[3].length > 0 ? match[3] : "/",
   };
 }
 
-export function adminScopedHref(href: string, adminId?: string | null): string {
-  if (!adminId || !href.startsWith("/") || href.startsWith("/login") || href.startsWith("/admin/")) {
+export function adminScopedHref(href: string, userOrId?: ScopedUserArg, roleName?: string | null): string {
+  const userId = typeof userOrId === "string" ? userOrId : userOrId?._id ?? null;
+  const resolvedRole = roleName ?? extractRoleName(userOrId);
+
+  if (
+    !userId ||
+    !href.startsWith("/") ||
+    href.startsWith("/login") ||
+    /^\/(admin|manager|customer)\//.test(href)
+  ) {
     return href;
   }
+  const prefix = normalizeRoleId(resolvedRole);
   const suffix = href === "/" ? "" : href;
-  return `/admin/${encodeURIComponent(adminId)}${suffix}`;
+  return `/${prefix}/${encodeURIComponent(userId)}${suffix}`;
 }
 
-export function getScopedHomePath(roleName?: string | null, adminId?: string | null): string {
-  return adminScopedHref(getRoleHomePath(roleName), adminId);
+export function getScopedHomePath(roleName?: string | null, adminId?: string | null, user?: ScopedUserArg): string {
+  return adminScopedHref(getRoleHomePath(roleName, user), user ?? adminId, roleName);
 }
 
-export function isPathAllowedForRole(roleName: string | null | undefined, pathname: string): boolean {
+export function isPathAllowedForRole(
+  roleName: string | null | undefined,
+  pathname: string,
+  user?: ScopedUserArg,
+): boolean {
   const role = getRoleConfig(roleName);
   const { innerPath } = parseAdminScopedPath(pathname);
+
+  if (role.id === "manager") {
+    const customPages = getEffectiveSidebarPages(user);
+    if (customPages) {
+      const allowedSet = new Set(customPages);
+      if (allowedSet.has(innerPath)) return true;
+      if (allowedSet.has("/products") && (innerPath === "/products/new" || innerPath.startsWith("/products/"))) {
+        return true;
+      }
+      return false;
+    }
+  }
+
   const allowedHrefs = new Set(role.groups.flatMap((section) => section.items.map((item) => item.href)));
 
   if (allowedHrefs.has(innerPath)) return true;

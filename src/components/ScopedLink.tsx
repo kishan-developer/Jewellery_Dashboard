@@ -13,7 +13,7 @@ export function ScopedLink({
 }: Omit<LinkProps, "href"> & { href: string; children: ReactNode; className?: string }) {
   const auth = useAuthSession();
   return (
-    <Link href={adminScopedHref(href, auth?.user._id)} className={className} {...rest}>
+    <Link href={adminScopedHref(href, auth?.user)} className={className} {...rest}>
       {children}
     </Link>
   );

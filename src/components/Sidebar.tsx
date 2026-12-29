@@ -5,9 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authApi, settingsApi, useAuthSession } from "@/lib/apiClient";
-import { adminScopedHref, icons, parseAdminScopedPath } from "@/lib/navigation";
+import { adminScopedHref, getRoleNavGroupsForUser, icons, parseAdminScopedPath } from "@/lib/navigation";
 import { setSidebarCollapsed, useRole, useSidebarCollapsed } from "@/lib/session";
-import { site } from "@store/lib/site";
+import { useStoreSettings } from "@/lib/useStoreSettings";
 import logo from "../../public/Dhammawat_jewellers_logo.jpeg";
 
 const Icon = ({ path, size = 18, className }: { path: string; size?: number; className?: string }) => (
@@ -35,6 +35,7 @@ export function Sidebar() {
   const router = useRouter();
   const role = useRole();
   const auth = useAuthSession();
+  const storeSettings = useStoreSettings();
   const collapsed = useSidebarCollapsed();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -95,11 +96,12 @@ export function Sidebar() {
   const displayEmail = auth?.user.email || "";
   const adminId = auth?.user._id ?? null;
   const { innerPath } = parseAdminScopedPath(pathname);
+  const navGroups = getRoleNavGroupsForUser(auth?.user);
 
   const renderNavContent = (isDrawer: boolean) => (
     <>
       <nav aria-label={`${role.label} menu`} className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
-        {role.groups.map((section) => {
+        {navGroups.map((section) => {
           const hasActive = section.items.some((item) => item.href === innerPath);
           const open = toggled[section.title] ?? hasActive;
           const badges = section.items.reduce((total, item) => total + (item.badge ?? 0), 0);
@@ -137,7 +139,7 @@ export function Sidebar() {
                     return (
                       <li key={item.label}>
                         <Link
-                          href={adminScopedHref(item.href, adminId)}
+                          href={adminScopedHref(item.href, adminId, role.id)}
                           prefetch={false}
                           onClick={() => setDrawerOpen(false)}
                           aria-current={active ? "page" : undefined}
@@ -230,7 +232,7 @@ export function Sidebar() {
           />
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold tracking-wide text-gold-light uppercase sm:text-sm">
-              {site.name}
+              {storeSettings.brandName}
             </p>
             <p className="truncate text-[11px] text-white/55">{role.label} Portal</p>
           </div>
@@ -271,7 +273,7 @@ export function Sidebar() {
               className="h-10 w-10 shrink-0 rounded-xl object-contain"
             />
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold tracking-wide text-gold-light uppercase">{site.name}</p>
+              <p className="truncate text-sm font-semibold tracking-wide text-gold-light uppercase">{storeSettings.brandName}</p>
               <p className="text-xs text-white/50">{role.label} Portal</p>
             </div>
           </div>
@@ -303,7 +305,7 @@ export function Sidebar() {
           />
           <div className={`min-w-0 flex-1 ${hideWhenCollapsed}`}>
             <p className="truncate text-sm leading-tight font-semibold tracking-wide text-gold-light uppercase">
-              {site.name}
+              {storeSettings.brandName}
             </p>
             <p className="text-xs text-white/50">{role.label} Portal</p>
           </div>

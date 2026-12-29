@@ -86,13 +86,22 @@ export const isAuthenticated = () => Boolean(getAuthSession()?.accessToken);
 
 export const authApi = {
   async login(email: string, password: string) {
-    const res = await apiRequest<{ accessToken: string; user: AuthUser; message?: string }>("/auth/login", {
+    const res = await apiRequest<{
+      accessToken?: string;
+      user?: AuthUser;
+      message?: string;
+      data?: { accessToken?: string; user?: AuthUser };
+    }>("/auth/login", {
       method: "POST",
       body: { email, password },
       auth: false,
     });
-    setAuthSession({ accessToken: res.accessToken, user: res.user });
-    return res;
+    const accessToken = res.accessToken ?? res.data?.accessToken ?? "";
+    const user = res.user ?? res.data?.user;
+    if (accessToken && user) {
+      setAuthSession({ accessToken, user });
+    }
+    return { accessToken, user: user as AuthUser, message: res.message };
   },
   async register(name: string, email: string, password: string, phone?: string) {
     const res = await apiRequest<{ accessToken: string; user: AuthUser }>("/auth/register", {
@@ -153,7 +162,7 @@ export const rolesApi = {
   permissions: () => apiRequest<{ permissions?: string[]; data?: string[] }>("/permissions"),
   create: (body: { name: string; label: string; permissions: string[] }) =>
     apiRequest<Record<string, unknown>>("/roles", { method: "POST", body }),
-  update: (id: string, body: { label?: string; permissions?: string[] }) =>
+  update: (id: string, body: { label?: string; permissions?: string[]; sidebarPages?: string[] }) =>
     apiRequest<Record<string, unknown>>(`/roles/${id}`, { method: "PATCH", body }),
   remove: (id: string) => apiRequest(`/roles/${id}`, { method: "DELETE" }),
 };
@@ -191,14 +200,70 @@ export const collectionsApi = {
   remove: (id: string) => apiRequest(`/collections/${id}`, { method: "DELETE" }),
 };
 
+export type BulkProductResultItem = {
+  index: number;
+  sku: string;
+  name: string;
+  status: "created" | "updated" | "skipped" | "failed";
+  id?: string;
+  message?: string;
+  product?: Record<string, unknown>;
+};
+
+export type BulkProductResponse = {
+  total: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  results: BulkProductResultItem[];
+};
+
 export const productsApi = {
   list: (query = "") => apiRequest<{ items: Record<string, unknown>[]; total: number }>(`/products${query}`),
   get: (id: string) => apiRequest<Record<string, unknown>>(`/products/${encodeURIComponent(id)}`),
   lookup: (code: string) => apiRequest<Record<string, unknown>>(`/products/lookup/${encodeURIComponent(code)}`),
+  bulkLookup: (codes: string[]) =>
+    apiRequest<{ items: Record<string, unknown>[]; foundCount: number }>("/products/bulk-lookup", {
+      method: "POST",
+      body: { codes },
+    }),
   create: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/products", { method: "POST", body }),
+  bulkCreate: (body: {
+    items: Record<string, unknown>[];
+    onDuplicateSku?: "skip" | "update" | "error";
+    warehouseId?: string;
+  }) => apiRequest<BulkProductResponse>("/products/bulk", { method: "POST", body }),
   update: (id: string, body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>(`/products/${id}`, { method: "PATCH", body }),
   remove: (id: string) => apiRequest(`/products/${id}`, { method: "DELETE" }),
+};
+
+export type AdminReviewItem = {
+  _id: string;
+  product?: { _id?: string; name?: string; sku?: string; slug?: string; images?: string[] } | string | null;
+  reviewerName: string;
+  reviewerEmail?: string;
+  rating: number;
+  title?: string;
+  comment: string;
+  verifiedPurchase?: boolean;
+  status: "Approved" | "Pending" | "Hidden";
+  adminReply?: string;
+  adminRepliedAt?: string | null;
+  createdAt: string;
+};
+
+export const reviewsApi = {
+  list: (query = "") =>
+    apiRequest<{
+      items: AdminReviewItem[];
+      total: number;
+      stats?: { total: number; approved: number; pending: number; hidden: number; avgRating: number };
+    }>(`/reviews${query}`),
+  update: (id: string, body: { status?: "Approved" | "Pending" | "Hidden"; adminReply?: string }) =>
+    apiRequest<AdminReviewItem>(`/reviews/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  remove: (id: string) => apiRequest(`/reviews/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 export const metalRatesApi = {
@@ -213,6 +278,14 @@ export const metalRatesApi = {
   history: () => apiRequest<{ items: Record<string, unknown>[] }>("/metal-rates/history"),
 };
 
+export type BannerCta = {
+  label: string;
+  href: string;
+};
+
+export type BannerTextAlign = "left" | "center" | "right";
+export type BannerFontStyle = "sans" | "serif" | "display";
+
 export type BannerSlide = {
   id: string;
   eyebrow: string;
@@ -220,21 +293,57 @@ export type BannerSlide = {
   text: string;
   cta: string;
   href: string;
+  ctas?: BannerCta[];
+  showTextOverlay?: boolean;
+  textAlign?: BannerTextAlign;
+  fontStyle?: BannerFontStyle;
+  textColor?: string;
+  buttonBgColor?: string;
+  buttonTextColor?: string;
   background: string;
   image?: string;
+  mobileImage?: string;
   active: boolean;
 };
 
+function parseTextAlign(value: unknown): BannerTextAlign {
+  return value === "left" || value === "right" ? value : "center";
+}
+
+function parseFontStyle(value: unknown): BannerFontStyle {
+  return value === "serif" || value === "display" ? value : "sans";
+}
+
+function parseHexColor(value: unknown, fallback: string): string {
+  return typeof value === "string" && /^#[0-9a-fA-F]{3,8}$/.test(value.trim()) ? value.trim() : fallback;
+}
+
 export function mapBannerSlide(raw: Record<string, unknown>, index = 0): BannerSlide {
+  const href = String(raw.href ?? "/products");
+  const cta = String(raw.cta ?? "Shop now");
+  const rawCtas = Array.isArray(raw.ctas)
+    ? (raw.ctas as Record<string, unknown>[])
+        .filter((c) => c && typeof c.label === "string" && c.label.trim())
+        .slice(0, 3)
+        .map((c) => ({ label: String(c.label).trim(), href: String(c.href ?? "/products").trim() || "/products" }))
+    : [];
   return {
     id: String(raw._id ?? raw.id ?? `banner-${index + 1}`),
     eyebrow: String(raw.eyebrow ?? ""),
     title: String(raw.title ?? `Banner ${index + 1}`),
     text: String(raw.text ?? ""),
-    cta: String(raw.cta ?? "Shop now"),
-    href: String(raw.href ?? "/products"),
+    cta: rawCtas[0]?.label ?? cta,
+    href: rawCtas[0]?.href ?? href,
+    ctas: rawCtas.length > 0 ? rawCtas : cta ? [{ label: cta, href }] : [],
+    showTextOverlay: Boolean(raw.showTextOverlay),
+    textAlign: parseTextAlign(raw.textAlign),
+    fontStyle: parseFontStyle(raw.fontStyle),
+    textColor: parseHexColor(raw.textColor, "#FFFFFF"),
+    buttonBgColor: parseHexColor(raw.buttonBgColor, "#D4AF37"),
+    buttonTextColor: parseHexColor(raw.buttonTextColor, "#0A0A0A"),
     background: String(raw.background ?? "from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]"),
     image: typeof raw.image === "string" && raw.image.trim() ? raw.image.trim() : undefined,
+    mobileImage: typeof raw.mobileImage === "string" && raw.mobileImage.trim() ? raw.mobileImage.trim() : undefined,
     active: typeof raw.active === "boolean" ? raw.active : Boolean(raw.isActive ?? true),
   };
 }
@@ -249,6 +358,17 @@ export const bannersApi = {
     apiRequest<Record<string, unknown>>(`/banners/${id}`, { method: "PATCH", body }),
   reorder: (ids: string[]) => apiRequest("/banners/reorder", { method: "PUT", body: { ids } }),
   remove: (id: string) => apiRequest(`/banners/${id}`, { method: "DELETE" }),
+};
+
+export const offersApi = {
+  listPublic: () => apiRequest<{ items?: Record<string, unknown>[] }>("/offers", { auth: false }),
+  listAll: () => apiRequest<{ items?: Record<string, unknown>[] }>("/offers/all"),
+  create: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/offers", { method: "POST", body }),
+  update: (id: string, body: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>(`/offers/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+  remove: (id: string) => apiRequest(`/offers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  validate: (body: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>("/offers/validate", { method: "POST", body, auth: false }),
 };
 
 export const uploadsApi = {

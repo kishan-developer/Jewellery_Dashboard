@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { OffersAndCouponsView } from "@/components/OffersAndCouponsView";
 import {
   CustomerCatalogueView,
   CustomerDashboardView,
@@ -10,7 +11,6 @@ import {
 } from "@/components/CustomerModules";
 import {
   BankAccountsView,
-  BranchManagementView,
   FinanceLedgerView,
   GoldRateSettingsView,
   GstReportsView,
@@ -52,6 +52,7 @@ import {
   DailySalesOverviewView,
   NotificationsView,
 } from "@/components/OverviewModules";
+import { ProductReviewsManager } from "@/components/ProductReviewsManager";
 import { RolePermissionsView } from "@/components/RolePermissionsView";
 import { UserManagementView } from "@/components/UserManagementView";
 
@@ -68,6 +69,7 @@ export const moduleRenderers: Record<string, () => ReactNode> = {
   "role-and-permissions": () => <RolePermissionsView />,
 
   // Jewellery Management
+  "product-reviews": () => <ProductReviewsManager />,
   categories: () => <CategoriesView />,
   collections: () => <CollectionsView />,
   "home-page": () => <HomeSectionsManager />,
@@ -90,6 +92,7 @@ export const moduleRenderers: Record<string, () => ReactNode> = {
   "stock-requests": () => <StockRequestsView />,
 
   // Sales & Purchases
+  "offers-and-coupons": () => <OffersAndCouponsView />,
   "sales-returns": () => <SalesReturnsView />,
   "purchase-orders": () => <PurchaseOrdersView title="Purchase Orders" />,
   "purchase-requests": () => <PurchaseOrdersView title="Purchase Requests" />,
@@ -116,10 +119,8 @@ export const moduleRenderers: Record<string, () => ReactNode> = {
 
   // Settings
   "store-settings": () => <SettingsFormView kind="store" />,
-  "branch-management": () => <BranchManagementView />,
   "gold-rate-settings": () => <GoldRateSettingsView />,
   "invoice-settings": () => <SettingsFormView kind="invoice" />,
-  "tax-settings": () => <SettingsFormView kind="tax" />,
   "notification-settings": () => <SettingsFormView kind="notification" />,
   "backup-and-security": () => <SettingsFormView kind="backup" />,
 

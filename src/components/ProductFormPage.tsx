@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { MultiMetalEditor, summarizeMetalComponents } from "@/components/MultiMetalEditor";
+import { ProductBulkUploadView } from "@/components/ProductBulkUploadView";
 import { ProductVariantsEditor } from "@/components/ProductVariantsEditor";
 import { AdvancedSpecsSection } from "@/components/product-builder/AdvancedSpecsSection";
 import {
@@ -1318,7 +1319,7 @@ function ProductEditorForm({
           metalLabel: form.metal.trim() || "22K Yellow Gold",
           goldColour: form.goldColour.trim() || undefined,
           finish: form.finish.trim() || undefined,
-          purity: inferPurityMarkForBackend(form.metal, purity),
+          purity: form.purityKarat.trim() || inferPurityMarkForBackend(form.metal, purity),
           purityPercentage: purity,
           grossWeight: resolvedGross,
           netWeight: safeNetWt,
@@ -1403,7 +1404,7 @@ function ProductEditorForm({
         mapped.branch = form.branch || mapped.branch;
         upsertManagedProduct(mapped);
         syncManagedProductsFromBackend().catch(() => {});
-        router.push(adminScopedHref(`/products/${savedId || mapped.id}`, auth?.user._id));
+        router.push(adminScopedHref(`/products/${savedId || mapped.id}`, auth?.user));
         return;
       } catch (err) {
         setSubmitError(err instanceof Error ? err.message : "Failed to save product to database.");
@@ -1481,7 +1482,7 @@ function ProductEditorForm({
     } else {
       createManagedProduct(payload);
     }
-    router.push(adminScopedHref(`/products/${payload.id}`, auth?.user._id));
+    router.push(adminScopedHref(`/products/${payload.id}`, auth?.user));
   };
 
   const handleDelete = async () => {
@@ -1492,7 +1493,7 @@ function ProductEditorForm({
       try {
         await productsApi.remove(existing.id);
         deleteManagedProduct(existing.id);
-        router.push(adminScopedHref("/products", auth?.user._id));
+        router.push(adminScopedHref("/products", auth?.user));
       } catch (err) {
         setSubmitError(err instanceof Error ? err.message : "Failed to delete product.");
         setConfirmDelete(false);
@@ -1502,7 +1503,7 @@ function ProductEditorForm({
       return;
     }
     deleteManagedProduct(existing.id);
-    router.push(adminScopedHref("/products", auth?.user._id));
+    router.push(adminScopedHref("/products", auth?.user));
   };
 
   const applyQuickTemplate = (preset: "all-details" | "caratlane-diamond" | "plain-gold" | "gemstone-gold") => {
@@ -1743,7 +1744,7 @@ function ProductEditorForm({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={adminScopedHref(mode === "edit" && existing ? `/products/${existing.id}` : "/products", auth?.user._id)}
+              href={adminScopedHref(mode === "edit" && existing ? `/products/${existing.id}` : "/products", auth?.user)}
               className="rounded-xl border border-[#E5DEC9] bg-white px-3.5 py-2 text-xs font-medium text-[#6A5F51] transition-colors hover:border-[#D4AF37] hover:text-[#0A0A0A]"
             >
               ← Back
@@ -2238,7 +2239,7 @@ function ProductEditorForm({
               designer={form.designer}
               goldColour={form.goldColour}
               finish={form.finish}
-              purityMark={inferPurityMarkForBackend(form.metal, purity)}
+              purityMark={form.purityKarat}
               metalLabel={form.metal}
               hasDiamond={hasDiamondComponent}
               hasGemstone={hasGemstoneComponent}
@@ -2265,7 +2266,23 @@ function ProductEditorForm({
               advancedAttributes={form.advancedAttributes}
               details={form.details}
               tagsText={form.tagsText}
-              onFieldChange={(field, value) => setForm((prev) => ({ ...prev, [field]: value }))}
+              onFieldChange={(field, value) =>
+                setForm((prev) => {
+                  const next = { ...prev, [field]: value };
+                  if (field === "purityKarat" && typeof value === "string") {
+                    const pctMap: Record<string, string> = {
+                      "24K": "99.9",
+                      "22K": "91.6",
+                      "18K": "75",
+                      "14K": "58.5",
+                      "999": "99.9",
+                      "925": "92.5",
+                    };
+                    if (pctMap[value]) next.purityPercentage = pctMap[value];
+                  }
+                  return next;
+                })
+              }
               onCertificateUpload={handleCertificateUpload}
               onUpdateAttributes={(next) => setForm((prev) => ({ ...prev, advancedAttributes: next }))}
               onUpdateDetails={(next) => setForm((prev) => ({ ...prev, details: next }))}
@@ -2293,7 +2310,23 @@ function ProductEditorForm({
               mrpPrice={effectiveMrp > 0 ? String(effectiveMrp) : form.compareAtPrice}
               costPrice={form.purchaseCost}
               hasComponents={form.metalComponents.length > 0}
-              onFieldChange={(field, value) => setForm((prev) => ({ ...prev, [field]: value }))}
+              onFieldChange={(field, value) =>
+                setForm((prev) => {
+                  const next = { ...prev, [field]: value };
+                  if (field === "purityKarat" && typeof value === "string") {
+                    const pctMap: Record<string, string> = {
+                      "24K": "99.9",
+                      "22K": "91.6",
+                      "18K": "75",
+                      "14K": "58.5",
+                      "999": "99.9",
+                      "925": "92.5",
+                    };
+                    if (pctMap[value]) next.purityPercentage = pctMap[value];
+                  }
+                  return next;
+                })
+              }
               onClearManualSellingPrice={() => setForm((prev) => ({ ...prev, manualSellingPrice: "" }))}
               onUpdateBullionRates={handleUpdateBullionRates}
             />
@@ -2498,8 +2531,95 @@ function ProductEditorForm({
 }
 
 export function NewProductPageView() {
+  const auth = useAuthSession();
   const products = useManagedProducts();
-  return <ProductEditorForm mode="create" nextIndex={products.length + 1} />;
+  const [uploadMode, setUploadMode] = useState<"single" | "bulk">("single");
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("mode")?.trim().toLowerCase() === "bulk") {
+          setUploadMode("bulk");
+        }
+      } catch {
+        // Ignore query parse failures
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5DEC9] bg-white px-4 py-3 shadow-xs">
+        <div>
+          <p className="text-[11px] font-semibold tracking-widest text-[#8A6A39] uppercase">
+            Product Upload Mode
+          </p>
+          <p className="text-xs text-[#6A5F51]">
+            Add an individual jewellery piece or upload a CSV file to fetch details &amp; import products in bulk
+          </p>
+        </div>
+        <div
+          role="tablist"
+          aria-label="Product upload mode"
+          className="inline-flex rounded-xl border border-[#E5DEC9] bg-[#FAF7F2] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={uploadMode === "single"}
+            onClick={() => setUploadMode("single")}
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+              uploadMode === "single"
+                ? "bg-[#0A0A0A] text-[#D4AF37] shadow-xs"
+                : "text-[#6A5F51] hover:text-[#0A0A0A]"
+            }`}
+          >
+            Single Product
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={uploadMode === "bulk"}
+            onClick={() => setUploadMode("bulk")}
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+              uploadMode === "bulk"
+                ? "bg-[#0A0A0A] text-[#D4AF37] shadow-xs"
+                : "text-[#6A5F51] hover:text-[#0A0A0A]"
+            }`}
+          >
+            Bulk Upload (CSV)
+          </button>
+        </div>
+      </div>
+
+      {uploadMode === "bulk" ? (
+        <div className="pb-12">
+          <PageHeader
+            title="Bulk Jewellery Upload (CSV)"
+            subtitle="Upload a product CSV, fetch existing DB details & live metal rates, inspect rows, and import in one click"
+            badge="Bulk Import"
+            actions={
+              <Link
+                href={adminScopedHref("/products", auth?.user)}
+                className="rounded-xl border border-[#E5DEC9] bg-white px-3.5 py-2 text-xs font-medium text-[#6A5F51] transition-colors hover:border-[#D4AF37] hover:text-[#0A0A0A]"
+              >
+                ← Back to Products
+              </Link>
+            }
+          />
+          <ProductBulkUploadView />
+        </div>
+      ) : (
+        <ProductEditorForm mode="create" nextIndex={products.length + 1} />
+      )}
+    </div>
+  );
 }
 
 export function EditProductPageView({ id }: { id: string }) {
@@ -2536,7 +2656,7 @@ export function EditProductPageView({ id }: { id: string }) {
         <h1 className="mt-3 text-xl font-semibold">Product not found</h1>
         <p className="mt-1 text-sm text-muted">This product may have been deleted or the ID is invalid.</p>
         <Link
-          href={adminScopedHref("/products", auth?.user._id)}
+          href={adminScopedHref("/products", auth?.user)}
           className="mt-4 inline-block rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#D4AF37]"
         >
           ← Back to Products

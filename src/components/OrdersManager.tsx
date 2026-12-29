@@ -9,12 +9,11 @@ import {
   inventoryApi,
   ordersApi,
   productsApi,
-  settingsApi,
   useAuthSession,
 } from "@/lib/apiClient";
 import { monthly as fallbackMonthly, orders as fallbackOrders, type OrderStatus } from "@/lib/analytics";
 import { formatDate, formatNumber, formatPercent, formatPrice } from "@/lib/format";
-import { site } from "@store/lib/site";
+import { useStoreSettings } from "@/lib/useStoreSettings";
 import logo from "../../public/Dhammawat_jewellers_logo.jpeg";
 
 type PaymentMethod = "Razorpay" | "UPI" | "Card" | "Cash" | "NetBanking";
@@ -267,32 +266,12 @@ function inrAmountInWords(amount: number): string {
   return `Rupees ${parts.join(" ")} Only`;
 }
 
-type CompanyInvoiceProfile = {
-  brandName: string;
-  tagline: string;
-  address: string;
-  phone: string;
-  email: string;
-  gstin: string;
-  bisRegistration: string;
-  stateCode: string;
-};
-
 export function OrdersManager() {
   const auth = useAuthSession();
 
   const [orders, setOrders] = useState<ManagedOrderRow[]>(() => mapFallbackOrders());
   const [loading, setLoading] = useState(false);
-  const [companyProfile, setCompanyProfile] = useState<CompanyInvoiceProfile>({
-    brandName: site.name,
-    tagline: site.description,
-    address: "Flagship Showroom, Mahatma Gandhi Marg, Hazratganj, Lucknow, Uttar Pradesh 226001",
-    phone: site.phone,
-    email: site.email,
-    gstin: "09AAACD4120F1Z5",
-    bisRegistration: "HM/C-81904421",
-    stateCode: "09",
-  });
+  const companyProfile = useStoreSettings();
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [showAnalytics, setShowAnalytics] = useState(true);
 
@@ -353,29 +332,6 @@ export function OrdersManager() {
   }, [auth]);
 
   useEffect(() => {
-    let active = true;
-    settingsApi
-      .get()
-      .then((res) => {
-        if (!active || !res) return;
-        setCompanyProfile((prev) => ({
-          brandName: String(res.brandName || prev.brandName),
-          tagline: String(res.tagline || prev.tagline),
-          address: String(res.address || prev.address),
-          phone: String(res.phone || prev.phone),
-          email: String(res.email || prev.email),
-          gstin: String(res.gstin || prev.gstin),
-          bisRegistration: String(res.bisRegistration || prev.bisRegistration),
-          stateCode: String(res.stateCode || prev.stateCode),
-        }));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!auth) return;
     let active = true;
     ordersApi
@@ -396,29 +352,6 @@ export function OrdersManager() {
       active = false;
     };
   }, [auth]);
-
-  useEffect(() => {
-    let active = true;
-    settingsApi
-      .get()
-      .then((res) => {
-        if (!active || !res) return;
-        setCompanyProfile((prev) => ({
-          brandName: String(res.brandName || prev.brandName),
-          tagline: String(res.tagline || prev.tagline),
-          address: String(res.address || prev.address),
-          phone: String(res.phone || prev.phone),
-          email: String(res.email || prev.email),
-          gstin: String(res.gstin || prev.gstin),
-          bisRegistration: String(res.bisRegistration || prev.bisRegistration),
-          stateCode: String(res.stateCode || prev.stateCode),
-        }));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!auth) return;

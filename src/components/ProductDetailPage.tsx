@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Badge, Card, PageHeader, StatCard } from "@/components/ui";
-import { isAuthenticated, productsApi, useAuthSession } from "@/lib/apiClient";
+import { isAuthenticated, productsApi, reviewsApi, useAuthSession, type AdminReviewItem } from "@/lib/apiClient";
 import { adminScopedHref } from "@/lib/navigation";
-import { formatCompact, formatPercent, formatPrice } from "@/lib/format";
+import { formatCompact, formatDate, formatPercent, formatPrice } from "@/lib/format";
 import { calcJewelleryCosting } from "@/lib/jewelleryCosting";
 import { deleteManagedProduct, fetchBackendProductById, useManagedProducts } from "@/lib/productStore";
 import { FormattedProductDescription } from "@store/components/FormattedProductDescription";
@@ -23,6 +23,10 @@ export function ProductDetailPageView({ id }: { id: string }) {
   const [fetchedId, setFetchedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [productReviews, setProductReviews] = useState<AdminReviewItem[]>([]);
+  const [reviewReplyId, setReviewReplyId] = useState<string | null>(null);
+  const [reviewReplyText, setReviewReplyText] = useState("");
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!auth) return;
@@ -32,6 +36,21 @@ export function ProductDetailPageView({ id }: { id: string }) {
       .finally(() => {
         if (active) setFetchedId(id);
       });
+    return () => {
+      active = false;
+    };
+  }, [auth, id]);
+
+  useEffect(() => {
+    if (!auth || !/^[0-9a-f]{24}$/i.test(id)) return;
+    let active = true;
+    reviewsApi
+      .list(`?product=${encodeURIComponent(id)}&limit=50`)
+      .then((res) => {
+        if (!active) return;
+        setProductReviews(Array.isArray(res.items) ? res.items : []);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -52,7 +71,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
         <h1 className="mt-3 text-xl font-semibold">Product not found</h1>
         <p className="mt-1 text-sm text-muted">This product does not exist or was deleted.</p>
         <Link
-          href={adminScopedHref("/products", auth?.user._id)}
+          href={adminScopedHref("/products", auth?.user)}
           className="mt-4 inline-block rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
         >
           ← Back to Products
@@ -104,7 +123,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
       try {
         await productsApi.remove(product.id);
         deleteManagedProduct(product.id);
-        router.push(adminScopedHref("/products", auth?.user._id));
+        router.push(adminScopedHref("/products", auth?.user));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to delete product.");
         setConfirmDelete(false);
@@ -114,7 +133,7 @@ export function ProductDetailPageView({ id }: { id: string }) {
       return;
     }
     deleteManagedProduct(product.id);
-    router.push(adminScopedHref("/products", auth?.user._id));
+    router.push(adminScopedHref("/products", auth?.user));
   };
 
   return (
@@ -137,13 +156,13 @@ export function ProductDetailPageView({ id }: { id: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={adminScopedHref("/products", auth?.user._id)}
+              href={adminScopedHref("/products", auth?.user)}
               className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-medium text-muted transition-colors hover:border-primary hover:text-ink"
             >
               ← All Products
             </Link>
             <Link
-              href={adminScopedHref(`/products/${product.id}/edit`, auth?.user._id)}
+              href={adminScopedHref(`/products/${product.id}/edit`, auth?.user)}
               className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-dark"
             >
               Edit Product
@@ -493,6 +512,125 @@ export function ProductDetailPageView({ id }: { id: string }) {
               )}
             </Card>
           </div>
+
+          <Card
+            title={`Customer Reviews (${productReviews.length})`}
+            subtitle="Reviews submitted on the storefront product page"
+          >
+            <div className="mb-3 flex justify-end">
+              <Link
+                href={adminScopedHref("/product-reviews", auth?.user)}
+                className="text-xs font-semibold text-primary-dark underline"
+              >
+                Manage All Reviews →
+              </Link>
+            </div>
+            {productReviews.length === 0 ? (
+              <p className="text-xs text-muted">No customer reviews submitted for this product yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {productReviews.map((rev) => (
+                  <div key={rev._id} className="rounded-xl border border-line bg-canvas/35 p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-amber-600">{"★".repeat(rev.rating)}</span>
+                        <span className="font-semibold text-ink">{rev.reviewerName}</span>
+                        <Badge tone={rev.status === "Approved" ? "green" : rev.status === "Pending" ? "amber" : "slate"}>
+                          {rev.status}
+                        </Badge>
+                        {rev.verifiedPurchase && <Badge tone="gold">Verified Buyer</Badge>}
+                        <span className="text-muted">{formatDate(rev.createdAt)}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === rev._id}
+                          onClick={async () => {
+                            const nextStatus = rev.status === "Approved" ? "Hidden" : "Approved";
+                            setReviewBusyId(rev._id);
+                            try {
+                              const updated = await reviewsApi.update(rev._id, { status: nextStatus });
+                              setProductReviews((prev) =>
+                                prev.map((item) => (item._id === rev._id ? { ...item, ...updated, status: nextStatus } : item)),
+                              );
+                            } finally {
+                              setReviewBusyId(null);
+                            }
+                          }}
+                          className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-medium hover:border-primary"
+                        >
+                          {rev.status === "Approved" ? "Hide" : "Approve"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReviewReplyId(reviewReplyId === rev._id ? null : rev._id);
+                            setReviewReplyText(rev.adminReply ?? "");
+                          }}
+                          className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-medium hover:border-primary"
+                        >
+                          {rev.adminReply ? "Edit Reply" : "Reply"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === rev._id}
+                          onClick={async () => {
+                            setReviewBusyId(rev._id);
+                            try {
+                              await reviewsApi.remove(rev._id);
+                              setProductReviews((prev) => prev.filter((item) => item._id !== rev._id));
+                            } finally {
+                              setReviewBusyId(null);
+                            }
+                          }}
+                          className="rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                    {rev.title && <p className="mt-1.5 font-semibold text-ink">{rev.title}</p>}
+                    <p className="mt-1 text-ink/90 whitespace-pre-line">{rev.comment}</p>
+                    {rev.adminReply && reviewReplyId !== rev._id && (
+                      <p className="mt-2 rounded-lg border-l-2 border-primary bg-white px-2.5 py-1.5 text-[11px] text-ink">
+                        <strong className="text-primary-dark">Showroom Reply:</strong> {rev.adminReply}
+                      </p>
+                    )}
+                    {reviewReplyId === rev._id && (
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          type="text"
+                          value={reviewReplyText}
+                          onChange={(e) => setReviewReplyText(e.target.value)}
+                          placeholder="Write an official reply…"
+                          className="h-8 flex-1 rounded-lg border border-line bg-white px-2.5 text-xs outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === rev._id}
+                          onClick={async () => {
+                            setReviewBusyId(rev._id);
+                            try {
+                              const updated = await reviewsApi.update(rev._id, { adminReply: reviewReplyText.trim() });
+                              setProductReviews((prev) =>
+                                prev.map((item) => (item._id === rev._id ? { ...item, ...updated } : item)),
+                              );
+                              setReviewReplyId(null);
+                            } finally {
+                              setReviewBusyId(null);
+                            }
+                          }}
+                          className="rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary-dark"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
         </div>
       </div>
     </>

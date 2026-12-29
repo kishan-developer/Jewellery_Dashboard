@@ -433,7 +433,7 @@ export function CategoriesManager() {
               + Create Category
             </button>
             <Link
-              href={adminScopedHref("/products/new", auth?.user._id)}
+              href={adminScopedHref("/products/new", auth?.user)}
               className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:border-primary"
             >
               + Add Product
@@ -581,7 +581,7 @@ export function CategoriesManager() {
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[#EFE9DA] pt-4">
               {editingSlug && (
                 <Link
-                  href={adminScopedHref(`/products/new?category=${editingSlug}`, auth?.user._id)}
+                  href={adminScopedHref(`/products/new?category=${editingSlug}`, auth?.user)}
                   className="mr-auto rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-3.5 py-2 text-xs font-semibold text-[#7F5416] hover:bg-[#EFE6CE]"
                 >
                   + Add Product in {name || editingSlug}
@@ -709,7 +709,7 @@ export function CategoriesManager() {
                         View Products ({displayCount})
                       </button>
                       <Link
-                        href={adminScopedHref(`/products/new?category=${cat.slug}`, auth?.user._id)}
+                        href={adminScopedHref(`/products/new?category=${cat.slug}`, auth?.user)}
                         className="flex-1 rounded-xl bg-[#0A0A0A] px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#D4AF37] hover:bg-[#1E1E1E]"
                       >
                         + Add Product
@@ -795,13 +795,13 @@ export function CategoriesManager() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Link
-                  href={adminScopedHref(`/products/new?category=${viewingCategory.slug}`, auth?.user._id)}
+                  href={adminScopedHref(`/products/new?category=${viewingCategory.slug}`, auth?.user)}
                   className="rounded-xl bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#1E1E1E]"
                 >
                   + Add Product in {viewingCategory.name}
                 </Link>
                 <Link
-                  href={adminScopedHref(`/products?category=${viewingCategory.slug}`, auth?.user._id)}
+                  href={adminScopedHref(`/products?category=${viewingCategory.slug}`, auth?.user)}
                   className="rounded-xl border border-[#E5DEC9] bg-white px-3 py-2 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
                 >
                   Open in Products Table
@@ -842,7 +842,7 @@ export function CategoriesManager() {
                     Add your first jewellery design under this category to display it on the storefront.
                   </p>
                   <Link
-                    href={adminScopedHref(`/products/new?category=${viewingCategory.slug}`, auth?.user._id)}
+                    href={adminScopedHref(`/products/new?category=${viewingCategory.slug}`, auth?.user)}
                     className="mt-4 inline-flex rounded-xl bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#D4AF37]"
                   >
                     + Add Product to {viewingCategory.name}
@@ -856,7 +856,7 @@ export function CategoriesManager() {
                       className="flex items-center gap-3 rounded-2xl border border-[#E6DFCF] bg-[#FCFBF7]/70 p-3 transition-colors hover:border-[#D4AF37]"
                     >
                       <Link
-                        href={adminScopedHref(`/products/${product.id}`, auth?.user._id)}
+                        href={adminScopedHref(`/products/${product.id}`, auth?.user)}
                         className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#E5DEC9] bg-white"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -868,7 +868,7 @@ export function CategoriesManager() {
                       </Link>
                       <div className="min-w-0 flex-1">
                         <Link
-                          href={adminScopedHref(`/products/${product.id}`, auth?.user._id)}
+                          href={adminScopedHref(`/products/${product.id}`, auth?.user)}
                           className="block truncate text-sm font-semibold text-[#0A0A0A] hover:text-[#9A6B16]"
                         >
                           {product.name}
@@ -894,13 +894,13 @@ export function CategoriesManager() {
                       </div>
                       <div className="flex shrink-0 flex-col gap-1">
                         <Link
-                          href={adminScopedHref(`/products/${product.id}`, auth?.user._id)}
+                          href={adminScopedHref(`/products/${product.id}`, auth?.user)}
                           className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-center text-[11px] font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
                         >
                           View
                         </Link>
                         <Link
-                          href={adminScopedHref(`/products/${product.id}/edit`, auth?.user._id)}
+                          href={adminScopedHref(`/products/${product.id}/edit`, auth?.user)}
                           className="rounded-lg bg-[#F7F4EC] px-2.5 py-1 text-center text-[11px] font-semibold text-[#7F5416] hover:bg-[#EFE6CE]"
                         >
                           Edit
