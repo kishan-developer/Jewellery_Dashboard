@@ -236,7 +236,8 @@ export const productsApi = {
   }) => apiRequest<BulkProductResponse>("/products/bulk", { method: "POST", body }),
   update: (id: string, body: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>(`/products/${id}`, { method: "PATCH", body }),
-  remove: (id: string) => apiRequest(`/products/${id}`, { method: "DELETE" }),
+  remove: (id: string, options?: { force?: boolean }) =>
+    apiRequest(`/products/${encodeURIComponent(id)}${options?.force ? "?force=true" : ""}`, { method: "DELETE" }),
 };
 
 export type AdminReviewItem = {

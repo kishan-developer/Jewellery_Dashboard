@@ -1558,10 +1558,11 @@ function ProductEditorForm({
   const handleDelete = async () => {
     if (!existing) return;
     setSubmitError(null);
-    if (isAuthenticated() && existing.isDatabaseBacked) {
+    const isMongoProduct = existing.isDatabaseBacked || /^[0-9a-f]{24}$/i.test(existing.id);
+    if (isAuthenticated() && isMongoProduct) {
       setDeleting(true);
       try {
-        await productsApi.remove(existing.id);
+        await productsApi.remove(existing.id, { force: true });
         deleteManagedProduct(existing.id);
         router.push(adminScopedHref("/products", auth?.user));
       } catch (err) {
@@ -2584,6 +2585,11 @@ function ProductEditorForm({
               <p className="mt-1 text-xs text-rose-700/85">
                 Permanently remove <strong>{existing.name}</strong> ({existing.sku}) from the catalogue.
               </p>
+              {submitError && (
+                <p className="mt-2 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-800">
+                  {submitError}
+                </p>
+              )}
               {!confirmDelete ? (
                 <button
                   type="button"

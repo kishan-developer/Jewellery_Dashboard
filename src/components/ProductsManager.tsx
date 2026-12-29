@@ -135,10 +135,11 @@ export function ProductsManager() {
 
   const handleDelete = async (product: ManagedProduct) => {
     setDbError(null);
-    if (isAuthenticated() && product.isDatabaseBacked) {
+    const isMongoProduct = product.isDatabaseBacked || /^[0-9a-f]{24}$/i.test(product.id);
+    if (isAuthenticated() && isMongoProduct) {
       setDeletingId(product.id);
       try {
-        await productsApi.remove(product.id);
+        await productsApi.remove(product.id, { force: true });
         deleteManagedProduct(product.id);
         setPendingDeleteId(null);
         showNotice(`Deleted "${product.name}" from database`);
