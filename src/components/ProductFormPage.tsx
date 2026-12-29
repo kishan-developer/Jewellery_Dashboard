@@ -32,6 +32,7 @@ import {
 } from "@/lib/apiClient";
 import { formatPrice } from "@/lib/format";
 import { adminScopedHref } from "@/lib/navigation";
+import { useStoreSettings } from "@/lib/useStoreSettings";
 import { calcJewelleryCosting, MAX_JEWELLERY_WEIGHT, round3, sanitizeWeightFloat } from "@/lib/jewelleryCosting";
 import {
   categoryOptions,
@@ -290,7 +291,7 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     gstPercent: "3",
     stockQty: "10",
     reorderLevel: "2",
-    branch: "Main Branch",
+    branch: "Main Showroom",
     warehouse: "Main Vault",
     warehouseId: "",
     status: "Published",
@@ -496,7 +497,7 @@ function makeFullSampleValues(nextIndex = 13): FormValues {
     gstPercent: "3",
     stockQty: "20",
     reorderLevel: "3",
-    branch: "Main Branch",
+    branch: "Main Showroom",
     warehouse: "Main Vault",
     warehouseId: "",
     status: "Published",
@@ -586,8 +587,13 @@ function ProductEditorForm({
 
   const [backendCategories, setBackendCategories] = useState<{ _id: string; name: string; slug: string }[]>([]);
   const [backendCollections, setBackendCollections] = useState<string[]>([]);
-  const [backendBranches, setBackendBranches] = useState<{ _id: string; name: string }[]>([]);
+  const [backendBranches, setBackendBranches] = useState<{ _id: string; name: string; address?: string }[]>([]);
   const [backendWarehouses, setBackendWarehouses] = useState<{ _id: string; name: string; branch: string }[]>([]);
+  const storeSettings = useStoreSettings();
+  const storeCity = storeSettings.city.trim();
+  const storeAddress = storeSettings.address.trim();
+  const storeBranchLabel = storeCity ? `${storeCity} Showroom` : "Main Showroom";
+  const storeVaultLabel = storeCity ? `${storeCity} Main Vault` : "Main Vault";
   const [liveRates, setLiveRates] = useState<GoldRatesInput>({
     gold24kPer10g: initialGoldRates.gold24kPer10g,
     gold18kPer10g: initialGoldRates.gold18kPer10g,
@@ -715,7 +721,7 @@ function ProductEditorForm({
       ]).then(([bRes, wRes]) => {
         if (!active) return;
         const bList = ((bRes.items ?? bRes.data ?? []) as Record<string, unknown>[])
-          .map((b) => ({ _id: String(b._id ?? ""), name: String(b.name ?? "") }))
+          .map((b) => ({ _id: String(b._id ?? ""), name: String(b.name ?? ""), address: String(b.address ?? "") }))
           .filter((b) => b._id && b.name);
         const wList = ((wRes.items ?? wRes.data ?? []) as Record<string, unknown>[])
           .map((w) => ({ _id: String(w._id ?? ""), name: String(w.name ?? ""), branch: String(w.branch ?? "") }))
@@ -725,7 +731,10 @@ function ProductEditorForm({
         if (wList.length > 0) {
           setForm((prev) => {
             if (prev.warehouseId && wList.some((w) => w._id === prev.warehouseId)) return prev;
-            const matchedWh = wList.find((w) => w.name === prev.warehouse) ?? wList[0];
+            const cityMatch = storeCity
+              ? wList.find((w) => w.name.toLowerCase().includes(storeCity.toLowerCase()))
+              : undefined;
+            const matchedWh = wList.find((w) => w.name === prev.warehouse) ?? cityMatch ?? wList[0];
             const matchedBranch = bList.find((b) => b._id === matchedWh.branch);
             return {
               ...prev,
@@ -741,7 +750,42 @@ function ProductEditorForm({
     return () => {
       active = false;
     };
-  }, [auth]);
+  }, [auth, storeCity]);
+
+  useEffect(() => {
+    if (mode !== "create" || !storeCity) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const isDefaultBranch = (val: string) => !val || /^(main branch|main showroom|hazratganj flagship)$/i.test(val.trim());
+      const isDefaultWh = (val: string) => !val || /^(main vault|hazratganj main vault)$/i.test(val.trim());
+      const cityLower = storeCity.toLowerCase();
+      const matchedBranch = backendBranches.find(
+        (b) => b.name.toLowerCase().includes(cityLower) || (b.address || "").toLowerCase().includes(cityLower),
+      );
+      const matchedWh = matchedBranch
+        ? backendWarehouses.find((w) => w.branch === matchedBranch._id)
+        : backendWarehouses.find((w) => w.name.toLowerCase().includes(cityLower));
+
+      setForm((prev) => {
+        const nextBranch = matchedBranch?.name ?? (isDefaultBranch(prev.branch) ? storeBranchLabel : prev.branch);
+        const nextWhName = matchedWh?.name ?? (isDefaultWh(prev.warehouse) ? storeVaultLabel : prev.warehouse);
+        const nextWhId = matchedWh?._id ?? prev.warehouseId;
+        if (nextBranch === prev.branch && nextWhName === prev.warehouse && nextWhId === prev.warehouseId) {
+          return prev;
+        }
+        return {
+          ...prev,
+          branch: nextBranch,
+          warehouse: nextWhName,
+          warehouseId: nextWhId,
+        };
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [backendBranches, backendWarehouses, mode, storeBranchLabel, storeCity, storeVaultLabel]);
 
   const netWt = Number(form.netWeightGrams) || 0;
   const grossWt = Number(form.grossWeightGrams) || 0;
@@ -1479,8 +1523,8 @@ function ProductEditorForm({
       gstPercent: gstPct,
       stockQty: resolvedStockQty,
       reorderLevel: Math.max(0, Math.round(Number(form.reorderLevel) || 0)),
-      branch: form.branch,
-      warehouse: form.warehouse.trim() || "Main Vault",
+      branch: form.branch.trim() || storeBranchLabel,
+      warehouse: form.warehouse.trim() || storeVaultLabel,
       collection: form.collection,
       occasion: form.occasion,
       sizeOrLength: form.sizeOrLength.trim() || "Standard",
@@ -2434,6 +2478,16 @@ function ProductEditorForm({
             <h3 className="text-xs font-semibold tracking-wider text-[#0A0A0A] uppercase">
               Inventory &amp; Branch Vault
             </h3>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DFCF] bg-[#FDFBF7] px-3 py-2 text-xs">
+              <span className="font-medium text-[#6A5F51]">Admin Store Location</span>
+              <span className="font-semibold text-[#0A0A0A]">
+                {storeAddress
+                  ? storeCity && !storeAddress.toLowerCase().includes(storeCity.toLowerCase())
+                    ? `${storeCity} · ${storeAddress}`
+                    : storeAddress
+                  : storeCity || "Set in Store Settings"}
+              </span>
+            </div>
             {form.variants.length > 0 && (
               <div className="mt-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#F7F4EC] px-3 py-2 text-xs text-[#7F5416]">
                 Tracked across <strong>{activeVariants.length} active variants</strong> (
@@ -2472,7 +2526,10 @@ function ProductEditorForm({
                 className={builderInputCls}
               >
                 {(() => {
-                  const baseBranches = backendBranches.map((b) => ({ id: b._id, name: b.name }));
+                  const baseBranches =
+                    backendBranches.length > 0
+                      ? backendBranches.map((b) => ({ id: b._id, name: b.name }))
+                      : [{ id: "store-branch", name: storeBranchLabel }];
                   const optionsList =
                     form.branch && !baseBranches.some((b) => b.name === form.branch)
                       ? [...baseBranches, { id: "current-branch", name: form.branch }]
