@@ -413,7 +413,7 @@ export const ordersApi = {
   create: (body: Record<string, unknown>) => apiRequest<Record<string, unknown>>("/orders", { method: "POST", body }),
   updateStatus: (
     id: string,
-    payload: string | { status: string; paymentStatus?: "Paid" | "Pending" | "Refunded"; note?: string },
+    payload: string | { status: string; paymentStatus?: "Paid" | "Pending" | "Failed" | "Refunded"; note?: string },
   ) =>
     apiRequest<Record<string, unknown>>(`/orders/${id}/status`, {
       method: "PATCH",

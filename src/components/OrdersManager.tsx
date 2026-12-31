@@ -17,7 +17,7 @@ import { useStoreSettings } from "@/lib/useStoreSettings";
 import logo from "../../public/Dhammawat_jewellers_logo.jpeg";
 
 type PaymentMethod = "Razorpay" | "UPI" | "Card" | "Cash" | "NetBanking";
-type PaymentStatus = "Paid" | "Pending" | "Refunded";
+type PaymentStatus = "Paid" | "Pending" | "Failed" | "Refunded";
 
 type OrderLineItem = {
   productId: string;
@@ -76,7 +76,7 @@ type SelectableProduct = {
 
 const ALL_STATUSES: OrderStatus[] = ["Processing", "Shipped", "Delivered", "Returned", "Cancelled"];
 const PAYMENT_METHODS: PaymentMethod[] = ["Razorpay", "UPI", "Card", "Cash", "NetBanking"];
-const PAYMENT_STATUSES: PaymentStatus[] = ["Paid", "Pending", "Refunded"];
+const PAYMENT_STATUSES: PaymentStatus[] = ["Paid", "Pending", "Failed", "Refunded"];
 
 const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   Processing: ["Shipped", "Delivered", "Cancelled"],
@@ -228,7 +228,7 @@ export function OrdersManager() {
   // Filters
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<"all" | PaymentMethod>("all");
-  const [paymentStatusFilter, setPaymentStatusFilter] = useState<"all" | PaymentStatus>("all");
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<"all" | PaymentStatus | "unsuccessful">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -426,6 +426,32 @@ export function OrdersManager() {
     }
   };
 
+  const handleQuickPaymentUpdate = async (order: ManagedOrderRow, nextPaymentStatus: PaymentStatus) => {
+    if (nextPaymentStatus === order.paymentStatus) return;
+    setNotice(null);
+    try {
+      let nextOrder: ManagedOrderRow = { ...order, paymentStatus: nextPaymentStatus };
+      if (auth && order.isDatabaseBacked) {
+        const updated = await ordersApi.updateStatus(order._id, {
+          status: order.status,
+          paymentStatus: nextPaymentStatus,
+        });
+        nextOrder = mapApiOrder(updated);
+      }
+      setOrders((prev) => prev.map((o) => (o._id === nextOrder._id ? nextOrder : o)));
+      if (selectedOrder?._id === nextOrder._id) setSelectedOrder(nextOrder);
+      setNotice({
+        tone: "success",
+        text: `Order ${nextOrder.invoiceNumber} payment updated to ${nextOrder.paymentStatus}.`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : `Cannot update payment status to ${nextPaymentStatus}.`,
+      });
+    }
+  };
+
   const handleCreateOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cCustomerName.trim() || cItems.length === 0) {
@@ -484,18 +510,25 @@ export function OrdersManager() {
     }
   };
 
-  // KPI metrics
+  // KPI metrics (only active + Paid orders contribute to Total Revenue)
   const metrics = useMemo(() => {
-    const activeOrders = orders.filter((o) => o.status !== "Cancelled" && o.status !== "Returned");
-    const revenue = activeOrders.reduce((sum, o) => sum + o.grandTotal, 0);
+    const successfulOrders = orders.filter(
+      (o) => o.status !== "Cancelled" && o.status !== "Returned" && o.paymentStatus === "Paid",
+    );
+    const revenue = successfulOrders.reduce((sum, o) => sum + o.grandTotal, 0);
+    const failedOrUnpaidCount = orders.filter(
+      (o) => o.paymentStatus === "Failed" || (o.paymentStatus === "Pending" && o.status !== "Cancelled" && o.status !== "Returned"),
+    ).length;
     const processing = orders.filter((o) => o.status === "Processing").length;
     const shipped = orders.filter((o) => o.status === "Shipped").length;
     const delivered = orders.filter((o) => o.status === "Delivered").length;
     const cancelledOrReturned = orders.filter((o) => o.status === "Cancelled" || o.status === "Returned").length;
-    const aov = activeOrders.length > 0 ? Math.round(revenue / activeOrders.length) : 0;
+    const aov = successfulOrders.length > 0 ? Math.round(revenue / successfulOrders.length) : 0;
 
     return {
       total: orders.length,
+      paidCount: successfulOrders.length,
+      failedOrUnpaidCount,
       revenue,
       aov,
       processing,
@@ -506,6 +539,16 @@ export function OrdersManager() {
       cancelledOrReturned,
     };
   }, [orders]);
+
+  const failedPaymentOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.paymentStatus === "Failed" ||
+          (o.paymentStatus === "Pending" && o.status !== "Cancelled" && o.status !== "Returned"),
+      ),
+    [orders],
+  );
 
   const statusBreakdown = useMemo(
     () =>
@@ -520,7 +563,7 @@ export function OrdersManager() {
     const countsByMonth = new Map<string, number>();
     let latestYm = "";
     for (const o of orders) {
-      if (o.status === "Cancelled" || o.status === "Returned") continue;
+      if (o.status === "Cancelled" || o.status === "Returned" || o.paymentStatus !== "Paid") continue;
       const ym = o.date.slice(0, 7);
       if (!/^\d{4}-\d{2}$/.test(ym)) continue;
       countsByMonth.set(ym, (countsByMonth.get(ym) ?? 0) + 1);
@@ -547,7 +590,11 @@ export function OrdersManager() {
     const list = orders.filter((o) => {
       if (statusFilter !== "all" && o.status !== statusFilter) return false;
       if (paymentMethodFilter !== "all" && o.paymentMethod !== paymentMethodFilter) return false;
-      if (paymentStatusFilter !== "all" && o.paymentStatus !== paymentStatusFilter) return false;
+      if (paymentStatusFilter === "unsuccessful") {
+        if (o.paymentStatus !== "Failed" && o.paymentStatus !== "Pending") return false;
+      } else if (paymentStatusFilter !== "all" && o.paymentStatus !== paymentStatusFilter) {
+        return false;
+      }
       if (dateFrom && o.date < dateFrom) return false;
       if (dateTo && o.date > dateTo) return false;
       if (q) {
@@ -919,12 +966,12 @@ export function OrdersManager() {
         <StatCard
           label="Total Orders"
           value={formatNumber(metrics.total)}
-          hint={`${metrics.processing} processing · ${metrics.shipped} in transit`}
+          hint={`${metrics.paidCount} paid · ${metrics.failedOrUnpaidCount} payment failed/pending`}
         />
         <StatCard
-          label="Active Revenue (Incl. GST)"
+          label="Total Revenue (Paid Orders)"
           value={formatPrice(metrics.revenue)}
-          hint={`Avg order value ${formatPrice(metrics.aov)}`}
+          hint={`Avg paid bill ${formatPrice(metrics.aov)}`}
         />
         <StatCard
           label="Fulfilment Pipeline"
@@ -986,10 +1033,11 @@ export function OrdersManager() {
                   type="button"
                   onClick={() => {
                     setStatusFilter(tab);
+                    if (paymentStatusFilter === "unsuccessful") setPaymentStatusFilter("all");
                     setPage(1);
                   }}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    statusFilter === tab
+                    statusFilter === tab && paymentStatusFilter !== "unsuccessful"
                       ? "bg-[#0A0A0A] text-[#D4AF37]"
                       : "border border-[#E5DEC9] bg-[#FCFBF7] text-[#6A5F51] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
                   }`}
@@ -998,6 +1046,21 @@ export function OrdersManager() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("all");
+                setPaymentStatusFilter((prev) => (prev === "unsuccessful" ? "all" : "unsuccessful"));
+                setPage(1);
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                paymentStatusFilter === "unsuccessful"
+                  ? "bg-rose-700 text-white"
+                  : "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+              }`}
+            >
+              Failed / Unpaid ({failedPaymentOrders.length})
+            </button>
           </div>
 
           {hasActiveFilters && (
@@ -1044,12 +1107,13 @@ export function OrdersManager() {
             aria-label="Filter by payment status"
             value={paymentStatusFilter}
             onChange={(e) => {
-              setPaymentStatusFilter(e.target.value as "all" | PaymentStatus);
+              setPaymentStatusFilter(e.target.value as "all" | PaymentStatus | "unsuccessful");
               setPage(1);
             }}
             className="h-9 rounded-xl border border-[#E5DEC9] bg-white px-2.5 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
           >
             <option value="all">All Payment Statuses</option>
+            <option value="unsuccessful">Payment Failed / Pending</option>
             {PAYMENT_STATUSES.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -1176,9 +1240,11 @@ export function OrdersManager() {
                             tone={
                               order.paymentStatus === "Paid"
                                 ? "green"
-                                : order.paymentStatus === "Refunded"
+                                : order.paymentStatus === "Failed"
                                   ? "red"
-                                  : "amber"
+                                  : order.paymentStatus === "Refunded"
+                                    ? "slate"
+                                    : "amber"
                             }
                           >
                             {order.paymentStatus}
@@ -1273,6 +1339,97 @@ export function OrdersManager() {
         )}
       </section>
 
+      {/* Failed / Unsuccessful Payment Order List */}
+      <section className="card mt-4 border-rose-200/80">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[#0A0A0A]">
+              Failed &amp; Unpaid Orders ({failedPaymentOrders.length})
+            </h2>
+            <p className="text-xs text-muted">
+              Orders whose payment failed or has not completed are excluded from Total Revenue until payment is confirmed.
+            </p>
+          </div>
+          {failedPaymentOrders.length > 0 && (
+            <Badge tone="red">
+              {formatPrice(failedPaymentOrders.reduce((s, o) => s + o.grandTotal, 0))} uncollected
+            </Badge>
+          )}
+        </div>
+
+        {failedPaymentOrders.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#E5DEC9] bg-[#FCFBF7] px-4 py-6 text-center text-xs text-muted">
+            No failed or unpaid orders right now. Every active order has a verified Paid payment.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Invoice / Date</th>
+                  <th>Customer</th>
+                  <th>Payment</th>
+                  <th>Order Status</th>
+                  <th className="text-right">Order Amount</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {failedPaymentOrders.map((order) => (
+                  <tr key={`fail-${order._id || order.invoiceNumber}`}>
+                    <td>
+                      <div className="font-mono text-xs font-bold text-rose-700">{order.invoiceNumber}</div>
+                      <div className="text-[11px] text-muted">{formatDate(order.date)}</div>
+                    </td>
+                    <td>
+                      <div className="font-semibold text-[#0A0A0A]">{order.customerName}</div>
+                      <div className="text-[11px] text-muted">
+                        {order.customerPhone || order.customerEmail || order.customerCity || "—"}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge tone="slate">{order.paymentMethod}</Badge>
+                        <Badge tone={order.paymentStatus === "Failed" ? "red" : "amber"}>
+                          {order.paymentStatus}
+                        </Badge>
+                      </div>
+                      {order.note && (
+                        <div className="mt-0.5 max-w-xs truncate text-[10px] text-rose-700">{order.note}</div>
+                      )}
+                    </td>
+                    <td>
+                      <StatusBadge status={order.status} />
+                    </td>
+                    <td className="text-right font-semibold text-[#0A0A0A]">
+                      {formatPrice(order.grandTotal)}
+                    </td>
+                    <td className="text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openOrderModal(order)}
+                          className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-xs font-semibold text-[#0A0A0A] hover:border-[#D4AF37]"
+                        >
+                          Inspect
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleQuickPaymentUpdate(order, "Paid")}
+                          className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+                        >
+                          Mark Paid
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {/* Order Detail, Fulfilment & Invoice Modal */}
       {selectedOrder && (
         <div
@@ -1336,9 +1493,11 @@ export function OrdersManager() {
                     tone={
                       selectedOrder.paymentStatus === "Paid"
                         ? "green"
-                        : selectedOrder.paymentStatus === "Refunded"
+                        : selectedOrder.paymentStatus === "Failed"
                           ? "red"
-                          : "amber"
+                          : selectedOrder.paymentStatus === "Refunded"
+                            ? "slate"
+                            : "amber"
                     }
                   >
                     {selectedOrder.paymentMethod} · {selectedOrder.paymentStatus}

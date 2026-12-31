@@ -86,7 +86,7 @@ export function StickyProductSummary({
               <p className="mt-1 truncate text-sm font-semibold text-white">
                 {name.trim() || "Untitled Jewellery Design"}
               </p>
-              <p className="truncate text-[11px] text-white/65">{metalLabel || "22K Yellow Gold"}</p>
+              <p className="truncate text-[11px] text-white/65">{metalLabel || "18K Yellow Gold"}</p>
               {slug && (
                 <p className="mt-0.5 truncate font-mono text-[10px] text-[#D4AF37]/80">
                   PDP: /products/{slug}

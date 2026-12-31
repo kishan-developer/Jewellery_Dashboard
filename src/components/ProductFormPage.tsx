@@ -14,7 +14,6 @@ import {
 } from "@/components/product-builder/CollapsibleSection";
 import { PricingCalculatorSection } from "@/components/product-builder/PricingCalculatorSection";
 import { ProductImagesEditor } from "@/components/product-builder/ProductImagesEditor";
-import { ProductVideosEditor } from "@/components/product-builder/ProductVideosEditor";
 import { StickyProductSummary } from "@/components/product-builder/StickyProductSummary";
 import { Badge, PageHeader } from "@/components/ui";
 import { FormattedProductDescription } from "@store/components/FormattedProductDescription";
@@ -233,16 +232,16 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
       advancedAttributes: existing.advancedAttributes ? existing.advancedAttributes.map((a) => ({ ...a })) : [],
       metalComponents: existing.metalComponents
         ? existing.metalComponents.map((c) => ({
-            ...c,
-            ...(c.materialType === "diamond"
-              ? {
-                  diamondType: c.diamondType ?? existing.diamondDetails?.type ?? "Natural",
-                  quality: c.quality ?? c.purity ?? existing.diamondDetails?.quality ?? "",
-                  purity: c.purity ?? c.quality ?? existing.diamondDetails?.quality ?? "",
-                }
-              : {}),
-            ...(c.materialType === "gold" ? { makingChargeValue: 0 } : {}),
-          }))
+          ...c,
+          ...(c.materialType === "diamond"
+            ? {
+              diamondType: c.diamondType ?? existing.diamondDetails?.type ?? "Natural",
+              quality: c.quality ?? c.purity ?? existing.diamondDetails?.quality ?? "",
+              purity: c.purity ?? c.quality ?? existing.diamondDetails?.quality ?? "",
+            }
+            : {}),
+          ...(c.materialType === "gold" ? { makingChargeValue: 0 } : {}),
+        }))
         : [],
       variantOptions: existing.variantOptions
         ? existing.variantOptions.map((o) => ({ ...o, values: [...o.values] }))
@@ -251,10 +250,10 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     };
   }
 
-  const r22 = Math.round((initialGoldRates.gold24kPer10g / 10) * (22 / 24));
+  const r18 = Math.round((initialGoldRates.gold18kPer10g || initialGoldRates.gold24kPer10g * 0.75) / 10);
   const defaultSku = `DJ-NEW-${100 + nextIndex}`;
   const defaultGoldNet = 4.0;
-  const defaultGoldPrice = Math.round(defaultGoldNet * r22);
+  const defaultGoldPrice = Math.round(defaultGoldNet * r18);
 
   return {
     name: "",
@@ -269,9 +268,9 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
     categoryId: "",
     collection: "Swarna",
     occasion: "Daily Wear",
-    metal: "22K Yellow Gold",
-    purityKarat: "22K",
-    purityPercentage: "91.6",
+    metal: "18K Yellow Gold",
+    purityKarat: "18K",
+    purityPercentage: "75",
     goldColour: "",
     finish: "",
     grossWeightGrams: "4.0",
@@ -328,14 +327,14 @@ function makeInitialValues(existing?: ManagedProduct, nextIndex = 13): FormValue
       {
         id: "mc-gold-initial",
         materialType: "gold",
-        name: "22K Yellow Gold",
-        purity: "22K",
-        purityPercentage: 91.6,
+        name: "18K Yellow Gold",
+        purity: "18K",
+        purityPercentage: 75,
         colour: "Yellow Gold",
         grossWeight: defaultGoldNet,
         netWeight: defaultGoldNet,
         weightUnit: "g",
-        ratePerUnit: r22,
+        ratePerUnit: r18,
         price: defaultGoldPrice,
         useLiveRate: true,
         makingChargeType: "fixed",
@@ -577,13 +576,11 @@ function ProductEditorForm({
   const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
 
   const [isUploadingImages, setIsUploadingImages] = useState(false);
-  const [isUploadingVideos, setIsUploadingVideos] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
 
   const [backendCategories, setBackendCategories] = useState<{ _id: string; name: string; slug: string }[]>([]);
   const [backendCollections, setBackendCollections] = useState<string[]>([]);
@@ -701,7 +698,7 @@ function ProductEditorForm({
             });
           }
         })
-        .catch(() => {});
+        .catch(() => { });
 
       collectionsApi
         .list()
@@ -713,7 +710,7 @@ function ProductEditorForm({
             .filter(Boolean);
           if (names.length > 0) setBackendCollections(names);
         })
-        .catch(() => {});
+        .catch(() => { });
 
       Promise.all([
         branchesApi.list().catch(() => ({ items: [] as Record<string, unknown>[], data: [] as Record<string, unknown>[] })),
@@ -789,7 +786,7 @@ function ProductEditorForm({
 
   const netWt = Number(form.netWeightGrams) || 0;
   const grossWt = Number(form.grossWeightGrams) || 0;
-  const purity = Number(form.purityPercentage) || 91.6;
+  const purity = Number(form.purityPercentage) || 75;
   const makingPct = Number(form.makingChargePercent) || 0;
   const stoneAmt = Number(form.stoneCharges) || 0;
   const gstPct = Number(form.gstPercent) || 3;
@@ -988,8 +985,37 @@ function ProductEditorForm({
     try {
       await Promise.all(
         Array.from(files).map(async (file) => {
+          const isVideoFile =
+            file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
+          if (isVideoFile) {
+            if (file.size > 50 * 1024 * 1024) {
+              setUploadError("Please upload videos smaller than 50 MB each.");
+              return;
+            }
+            if (isAuthenticated()) {
+              try {
+                const uploaded = await uploadsApi.uploadFile(file, "products");
+                const url = resolveMediaUrl(uploaded.url);
+                setForm((prev) => ({
+                  ...prev,
+                  videos: prev.videos.includes(url) ? prev.videos : [...prev.videos, url].slice(0, 6),
+                }));
+                return;
+              } catch (err) {
+                setUploadError(err instanceof Error ? err.message : "Video upload failed.");
+                return;
+              }
+            }
+            const localUrl = URL.createObjectURL(file);
+            setForm((prev) => ({
+              ...prev,
+              videos: prev.videos.includes(localUrl) ? prev.videos : [...prev.videos, localUrl].slice(0, 6),
+            }));
+            return;
+          }
+
           if (!file.type.startsWith("image/")) {
-            setUploadError("Only image files (JPG, PNG, WEBP) are supported.");
+            setUploadError("Only JPG/PNG/WEBP images or MP4/WebM/MOV videos are supported.");
             return;
           }
           if (file.size > 8 * 1024 * 1024) {
@@ -1031,50 +1057,6 @@ function ProductEditorForm({
     }
   };
 
-  const handleUploadVideos = async (files: FileList) => {
-    if (!files || files.length === 0) return;
-    setVideoUploadError(null);
-    setIsUploadingVideos(true);
-
-    try {
-      await Promise.all(
-        Array.from(files).map(async (file) => {
-          const isVideoFile =
-            file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
-          if (!isVideoFile) {
-            setVideoUploadError("Only MP4, WebM, or MOV video files are supported.");
-            return;
-          }
-          if (file.size > 50 * 1024 * 1024) {
-            setVideoUploadError("Please upload videos smaller than 50 MB each.");
-            return;
-          }
-          if (isAuthenticated()) {
-            try {
-              const uploaded = await uploadsApi.uploadFile(file, "products");
-              const url = resolveMediaUrl(uploaded.url);
-              setForm((prev) => ({
-                ...prev,
-                videos: prev.videos.includes(url) ? prev.videos : [...prev.videos, url].slice(0, 6),
-              }));
-              return;
-            } catch (err) {
-              setVideoUploadError(err instanceof Error ? err.message : "Video upload failed.");
-              return;
-            }
-          }
-          const localUrl = URL.createObjectURL(file);
-          setForm((prev) => ({
-            ...prev,
-            videos: prev.videos.includes(localUrl) ? prev.videos : [...prev.videos, localUrl].slice(0, 6),
-          }));
-        }),
-      );
-    } finally {
-      setIsUploadingVideos(false);
-    }
-  };
-
   const handleCertificateUpload = async (file: File) => {
     if (isAuthenticated()) {
       try {
@@ -1101,7 +1083,7 @@ function ProductEditorForm({
     const firstDiamond = form.metalComponents.find((c) => c.materialType === "diamond");
     const metalDisplay = firstGold
       ? `${firstGold.purity ? `${firstGold.purity} ` : ""}${firstGold.colour || firstGold.name}`.trim()
-      : form.metal.trim() || "22K Yellow Gold";
+      : form.metal.trim() || "18K Yellow Gold";
     const diaCt = costing.totalDiamondCarats > 0 ? costing.totalDiamondCarats : Number(form.diamondWeightCarat) || 0;
     const diaCutText = form.diamondCut.trim() || form.diamondShapeCut.trim() || "";
     const makingText =
@@ -1253,10 +1235,10 @@ function ProductEditorForm({
     const certificationPayload =
       form.certificationAgency.trim() || form.certificateNo.trim() || form.certificateUrl.trim()
         ? {
-            ...(form.certificationAgency.trim() ? { agency: form.certificationAgency.trim() } : {}),
-            ...(form.certificateNo.trim() ? { certificateNo: form.certificateNo.trim() } : {}),
-            ...(form.certificateUrl.trim() ? { certificateUrl: form.certificateUrl.trim() } : {}),
-          }
+          ...(form.certificationAgency.trim() ? { agency: form.certificationAgency.trim() } : {}),
+          ...(form.certificateNo.trim() ? { certificateNo: form.certificateNo.trim() } : {}),
+          ...(form.certificateUrl.trim() ? { certificateUrl: form.certificateUrl.trim() } : {}),
+        }
         : undefined;
 
     const firstDiamondComp = cleanComponents.find((c) => c.materialType === "diamond");
@@ -1268,45 +1250,45 @@ function ProductEditorForm({
 
     const diamondDetailsPayload =
       form.diamondWeightCarat.trim() ||
-      resolvedDiamondQuality ||
-      form.diamondShapeCut.trim() ||
-      form.diamondCut.trim() ||
-      form.diamondClarity.trim() ||
-      form.diamondColour.trim() ||
-      form.diamondStoneCount.trim()
+        resolvedDiamondQuality ||
+        form.diamondShapeCut.trim() ||
+        form.diamondCut.trim() ||
+        form.diamondClarity.trim() ||
+        form.diamondColour.trim() ||
+        form.diamondStoneCount.trim()
         ? {
-            ...(form.diamondWeightCarat.trim()
-              ? { weightCarat: Math.max(0, Number(form.diamondWeightCarat) || 0) }
-              : {}),
-            ...(resolvedDiamondQuality ? { quality: resolvedDiamondQuality } : {}),
-            ...(resolvedDiamondType ? { type: resolvedDiamondType } : {}),
-            ...(form.gemStoneName.trim() ? { colorStone: form.gemStoneName.trim() } : {}),
-            ...(form.diamondShapeCut.trim() ? { shapeCut: form.diamondShapeCut.trim() } : {}),
-            ...(form.diamondCut.trim() ? { cut: form.diamondCut.trim() } : {}),
-            ...(form.diamondClarity.trim() ? { clarity: form.diamondClarity.trim() } : {}),
-            ...(form.diamondColour.trim() ? { colour: form.diamondColour.trim() } : {}),
-            ...(form.diamondStoneCount.trim()
-              ? { stoneCount: Math.max(0, Math.round(Number(form.diamondStoneCount) || 0)) }
-              : {}),
-          }
+          ...(form.diamondWeightCarat.trim()
+            ? { weightCarat: Math.max(0, Number(form.diamondWeightCarat) || 0) }
+            : {}),
+          ...(resolvedDiamondQuality ? { quality: resolvedDiamondQuality } : {}),
+          ...(resolvedDiamondType ? { type: resolvedDiamondType } : {}),
+          ...(form.gemStoneName.trim() ? { colorStone: form.gemStoneName.trim() } : {}),
+          ...(form.diamondShapeCut.trim() ? { shapeCut: form.diamondShapeCut.trim() } : {}),
+          ...(form.diamondCut.trim() ? { cut: form.diamondCut.trim() } : {}),
+          ...(form.diamondClarity.trim() ? { clarity: form.diamondClarity.trim() } : {}),
+          ...(form.diamondColour.trim() ? { colour: form.diamondColour.trim() } : {}),
+          ...(form.diamondStoneCount.trim()
+            ? { stoneCount: Math.max(0, Math.round(Number(form.diamondStoneCount) || 0)) }
+            : {}),
+        }
         : undefined;
 
     const gemstoneDetailsPayload =
       form.gemStoneName.trim() || form.gemStoneWeight.trim() || form.gemStoneTotalPrice.trim()
         ? {
-            ...(form.gemStoneName.trim() ? { stoneName: form.gemStoneName.trim() } : {}),
-            ...(form.gemStoneType.trim() ? { stoneType: form.gemStoneType.trim() } : {}),
-            ...(form.gemStoneColour.trim() ? { stoneColour: form.gemStoneColour.trim() } : {}),
-            ...(form.gemStoneShape.trim() ? { shape: form.gemStoneShape.trim() } : {}),
-            ...(form.gemStoneWeight.trim() ? { weightCarat: Math.max(0, Number(form.gemStoneWeight) || 0) } : {}),
-            ...(form.gemStoneQuantity.trim()
-              ? { quantity: Math.max(0, Math.round(Number(form.gemStoneQuantity) || 0)) }
-              : {}),
-            ...(form.gemStoneRate.trim() ? { rate: Math.max(0, Number(form.gemStoneRate) || 0) } : {}),
-            ...(form.gemStoneTotalPrice.trim()
-              ? { totalPrice: Math.max(0, Number(form.gemStoneTotalPrice) || 0) }
-              : {}),
-          }
+          ...(form.gemStoneName.trim() ? { stoneName: form.gemStoneName.trim() } : {}),
+          ...(form.gemStoneType.trim() ? { stoneType: form.gemStoneType.trim() } : {}),
+          ...(form.gemStoneColour.trim() ? { stoneColour: form.gemStoneColour.trim() } : {}),
+          ...(form.gemStoneShape.trim() ? { shape: form.gemStoneShape.trim() } : {}),
+          ...(form.gemStoneWeight.trim() ? { weightCarat: Math.max(0, Number(form.gemStoneWeight) || 0) } : {}),
+          ...(form.gemStoneQuantity.trim()
+            ? { quantity: Math.max(0, Math.round(Number(form.gemStoneQuantity) || 0)) }
+            : {}),
+          ...(form.gemStoneRate.trim() ? { rate: Math.max(0, Number(form.gemStoneRate) || 0) } : {}),
+          ...(form.gemStoneTotalPrice.trim()
+            ? { totalPrice: Math.max(0, Number(form.gemStoneTotalPrice) || 0) }
+            : {}),
+        }
         : undefined;
 
     const additionalChargesPayload = {
@@ -1328,7 +1310,7 @@ function ProductEditorForm({
     const cleanVariants = form.variants.map((variant) => ({
       ...variant,
       title: variant.title.trim() || variant.sku.trim() || "Custom Variant",
-      metal: variant.metal?.trim() || form.metal.trim() || "22K Yellow Gold",
+      metal: variant.metal?.trim() || form.metal.trim() || "18K Yellow Gold",
       metalColour: variant.metalColour?.trim() || undefined,
       purityPercentage: variant.purityPercentage ?? purity,
       sizeOrLength: variant.sizeOrLength?.trim() || form.sizeOrLength.trim() || "Standard",
@@ -1413,7 +1395,7 @@ function ProductEditorForm({
           details: cleanDetails.length ? cleanDetails : ["BIS hallmarked"],
           tags: cleanTags.slice(0, 20),
           metalType: inferMetalTypeForBackend(form.metal),
-          metalLabel: form.metal.trim() || "22K Yellow Gold",
+          metalLabel: form.metal.trim() || "18K Yellow Gold",
           goldColour: form.goldColour.trim() || undefined,
           finish: form.finish.trim() || undefined,
           purity: form.purityKarat.trim() || inferPurityMarkForBackend(form.metal, purity),
@@ -1464,7 +1446,7 @@ function ProductEditorForm({
 
         try {
           window.localStorage.removeItem(draftKey);
-        } catch {}
+        } catch { }
 
         const mapped = mapBackendProductToManaged(rawSaved);
         if (rawSaved.stockQty == null) mapped.stockQty = resolvedStockQty;
@@ -1472,7 +1454,7 @@ function ProductEditorForm({
         mapped.warehouse = mapped.warehouse || form.warehouse.trim();
         mapped.branch = mapped.branch || form.branch;
         upsertManagedProduct(mapped);
-        await syncManagedProductsFromBackend().catch(() => {});
+        await syncManagedProductsFromBackend().catch(() => { });
         router.push(adminScopedHref(`/products/${savedId || mapped.id}`, auth?.user));
         return;
       } catch (err) {
@@ -1492,7 +1474,7 @@ function ProductEditorForm({
       productType: form.productType || undefined,
       designer: form.designer.trim() || undefined,
       category: form.category,
-      metal: form.metal.trim() || "22K Yellow Gold",
+      metal: form.metal.trim() || "18K Yellow Gold",
       goldColour: form.goldColour.trim() || undefined,
       finish: form.finish.trim() || undefined,
       hallmarkStatus: form.hallmarkStatus,
@@ -1545,7 +1527,7 @@ function ProductEditorForm({
 
     try {
       window.localStorage.removeItem(draftKey);
-    } catch {}
+    } catch { }
 
     if (mode === "edit" && existing) {
       updateManagedProduct(existing.id, payload);
@@ -1579,7 +1561,6 @@ function ProductEditorForm({
 
   const applyQuickTemplate = (preset: "all-details" | "caratlane-diamond" | "plain-gold" | "gemstone-gold") => {
     const r18 = Math.round(liveRates.gold18kPer10g / 10);
-    const r22 = Math.round((liveRates.gold24kPer10g / 10) * (22 / 24));
     const diaRate = liveRates.otherMetals?.find((m) => m.category === "diamond")?.rate ?? 65000;
     const stoneRate = liveRates.otherMetals?.find((m) => m.category === "stone")?.rate ?? 18000;
 
@@ -1770,13 +1751,13 @@ function ProductEditorForm({
       return;
     }
 
-    // Plain 22K gold
+    // Plain 18K gold
     setForm((prev) => ({
       ...prev,
       productType: "Plain Gold",
-      metal: "22K Yellow Gold",
-      purityKarat: "22K",
-      purityPercentage: "91.6",
+      metal: "18K Yellow Gold",
+      purityKarat: "18K",
+      purityPercentage: "75",
       goldColour: "Yellow Gold",
       grossWeightGrams: "5.5",
       netWeightGrams: "5.2",
@@ -1785,15 +1766,15 @@ function ProductEditorForm({
         {
           id: `mc-gold-${Date.now()}`,
           materialType: "gold",
-          name: "22K Yellow Gold",
-          purity: "22K",
-          purityPercentage: 91.6,
+          name: "18K Yellow Gold",
+          purity: "18K",
+          purityPercentage: 75,
           colour: "Yellow Gold",
           grossWeight: 5.5,
           netWeight: 5.2,
           weightUnit: "g",
-          ratePerUnit: r22,
-          price: Math.round(5.2 * r22),
+          ratePerUnit: r18,
+          price: Math.round(5.2 * r18),
           useLiveRate: true,
           makingChargeType: "fixed",
           makingChargeValue: 0,
@@ -1865,7 +1846,7 @@ function ProductEditorForm({
               onClick={() => applyQuickTemplate("plain-gold")}
               className="rounded-xl border border-[#D4AF37]/50 bg-[#F7F4EC] px-3 py-1.5 text-xs font-semibold text-[#7F5416] hover:bg-[#F5EBD9]"
             >
-              + Plain 22K Gold
+              + Plain 18K Gold
             </button>
             <button
               type="button"
@@ -1898,11 +1879,10 @@ function ProductEditorForm({
               key={item.step}
               type="button"
               onClick={() => jumpToSection(item.step)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                isOpen
-                  ? "border border-[#D4AF37] bg-[#F7F4EC] text-[#7F5416]"
-                  : "border border-[#E5DEC9] bg-white text-[#6A5F51] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
-              }`}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${isOpen
+                ? "border border-[#D4AF37] bg-[#F7F4EC] text-[#7F5416]"
+                : "border border-[#E5DEC9] bg-white text-[#6A5F51] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
+                }`}
             >
               {item.label}
             </button>
@@ -1931,7 +1911,7 @@ function ProductEditorForm({
               onClick={() => {
                 try {
                   window.localStorage.removeItem(draftKey);
-                } catch {}
+                } catch { }
                 setPendingDraft(null);
               }}
               className="rounded-lg border border-[#E5DEC9] bg-white px-3 py-1 text-[#6A5F51]"
@@ -2026,24 +2006,24 @@ function ProductEditorForm({
                 >
                   {backendCategories.length > 0
                     ? backendCategories.map((cat) => (
-                        <option key={cat._id} value={cat._id}>
-                          {cat.name}
-                        </option>
-                      ))
+                      <option key={cat._id} value={cat._id}>
+                        {cat.name}
+                      </option>
+                    ))
                     : categoryOptions.some((c) => c.slug === form.category)
                       ? categoryOptions.map((cat) => (
-                          <option key={cat.slug} value={cat.slug}>
-                            {cat.label}
-                          </option>
-                        ))
+                        <option key={cat.slug} value={cat.slug}>
+                          {cat.label}
+                        </option>
+                      ))
                       : [
-                          ...categoryOptions,
-                          { slug: form.category, label: form.category.replace(/-/g, " ") },
-                        ].map((cat) => (
-                          <option key={cat.slug} value={cat.slug}>
-                            {cat.label}
-                          </option>
-                        ))}
+                        ...categoryOptions,
+                        { slug: form.category, label: form.category.replace(/-/g, " ") },
+                      ].map((cat) => (
+                        <option key={cat.slug} value={cat.slug}>
+                          {cat.label}
+                        </option>
+                      ))}
                 </select>
               </label>
 
@@ -2210,22 +2190,18 @@ function ProductEditorForm({
               </div>
             </div>
 
-            {/* Product Photos & Videos Sub-blocks */}
+            {/* Unified Product Photos & Videos Uploader */}
             <ProductImagesEditor
-              headingLabel="Product Photos"
+              headingLabel="Product Photos & Videos"
+              helperText="Upload multiple product photos & videos in one place, paste URLs, or pick store assets. Photo 1 renders as the primary card."
+              supportsVideo
               images={form.images}
+              videos={form.videos ?? []}
               presets={imageGalleryPresets}
               uploadError={uploadError}
               isUploading={isUploadingImages}
               onUploadFiles={handleUploadFiles}
               onChangeImages={(nextImages) => setForm((prev) => ({ ...prev, images: nextImages }))}
-            />
-
-            <ProductVideosEditor
-              videos={form.videos ?? []}
-              uploadError={videoUploadError}
-              isUploading={isUploadingVideos}
-              onUploadVideos={handleUploadVideos}
               onChangeVideos={(nextVideos) => setForm((prev) => ({ ...prev, videos: nextVideos }))}
             />
           </CollapsibleSection>
@@ -2263,11 +2239,10 @@ function ProductEditorForm({
             subtitle="Mode A (Manual Variant Creation) & Mode B (Automatic Shopify-Style Generator)"
             badge={
               variantPrices.length > 0
-                ? `${activeVariants.length} variants · ${
-                    minVariantPrice === maxVariantPrice
-                      ? formatPrice(minVariantPrice)
-                      : `${formatPrice(minVariantPrice)}–${formatPrice(maxVariantPrice)}`
-                  }`
+                ? `${activeVariants.length} variants · ${minVariantPrice === maxVariantPrice
+                  ? formatPrice(minVariantPrice)
+                  : `${formatPrice(minVariantPrice)}–${formatPrice(maxVariantPrice)}`
+                }`
                 : `${form.variants.length} variants`
             }
             open={openSections["03"]}
@@ -2669,11 +2644,10 @@ export function NewProductPageView() {
             role="tab"
             aria-selected={uploadMode === "single"}
             onClick={() => setUploadMode("single")}
-            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
-              uploadMode === "single"
-                ? "bg-[#0A0A0A] text-[#D4AF37] shadow-xs"
-                : "text-[#6A5F51] hover:text-[#0A0A0A]"
-            }`}
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${uploadMode === "single"
+              ? "bg-[#0A0A0A] text-[#D4AF37] shadow-xs"
+              : "text-[#6A5F51] hover:text-[#0A0A0A]"
+              }`}
           >
             Single Product
           </button>
@@ -2682,11 +2656,10 @@ export function NewProductPageView() {
             role="tab"
             aria-selected={uploadMode === "bulk"}
             onClick={() => setUploadMode("bulk")}
-            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
-              uploadMode === "bulk"
-                ? "bg-[#0A0A0A] text-[#D4AF37] shadow-xs"
-                : "text-[#6A5F51] hover:text-[#0A0A0A]"
-            }`}
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${uploadMode === "bulk"
+              ? "bg-[#0A0A0A] text-[#D4AF37] shadow-xs"
+              : "text-[#6A5F51] hover:text-[#0A0A0A]"
+              }`}
           >
             Bulk Upload (CSV)
           </button>
@@ -2727,7 +2700,7 @@ export function EditProductPageView({ id }: { id: string }) {
     if (!auth || product) return;
     let active = true;
     fetchBackendProductById(id)
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (active) setFetchedId(id);
       });

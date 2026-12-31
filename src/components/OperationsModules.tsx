@@ -45,7 +45,7 @@ type ReturnOrderRow = {
   phone?: string;
   city: string;
   paymentMethod: string;
-  paymentStatus: "Paid" | "Pending" | "Refunded";
+  paymentStatus: "Paid" | "Pending" | "Failed" | "Refunded";
   status: "Returned" | "Cancelled";
   note?: string;
   subtotal: number;
@@ -71,9 +71,9 @@ function mapReturnOrder(raw: Record<string, unknown>): ReturnOrderRow {
     phone: raw.customerPhone ? String(raw.customerPhone) : undefined,
     city: String(raw.customerCity ?? ""),
     paymentMethod: String(raw.paymentMethod ?? "Razorpay"),
-    paymentStatus: (["Paid", "Pending", "Refunded"].includes(String(raw.paymentStatus))
+    paymentStatus: (["Paid", "Pending", "Failed", "Refunded"].includes(String(raw.paymentStatus))
       ? String(raw.paymentStatus)
-      : "Refunded") as "Paid" | "Pending" | "Refunded",
+      : "Refunded") as "Paid" | "Pending" | "Failed" | "Refunded",
     status: raw.status === "Cancelled" ? "Cancelled" : "Returned",
     note: raw.note ? String(raw.note) : undefined,
     subtotal: Math.round(Number(raw.subtotal ?? Math.max(0, grandTotal - gstTotal))),
@@ -102,14 +102,14 @@ export function SalesReturnsView() {
 
   // Filters
   const [statusTab, setStatusTab] = useState<"all" | "Returned" | "Cancelled">("all");
-  const [paymentTab, setPaymentTab] = useState<"all" | "Refunded" | "Paid" | "Pending">("all");
+  const [paymentTab, setPaymentTab] = useState<"all" | "Refunded" | "Paid" | "Pending" | "Failed">("all");
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
   // Inspect / Update Modal
   const [selected, setSelected] = useState<ReturnOrderRow | null>(null);
-  const [editPaymentStatus, setEditPaymentStatus] = useState<"Paid" | "Pending" | "Refunded">("Refunded");
+  const [editPaymentStatus, setEditPaymentStatus] = useState<"Paid" | "Pending" | "Failed" | "Refunded">("Refunded");
   const [editNote, setEditNote] = useState("");
   const [saving, setSaving] = useState(false);
 

@@ -165,7 +165,7 @@ export function OverviewHeaderAndCards({ overview }: { overview?: LiveOverviewPa
       </section>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Revenue" value={formatCompact(data.totals.revenue)} hint="from non-cancelled orders" />
+        <StatCard label="Revenue" value={formatCompact(data.totals.revenue)} hint="from paid &amp; successful orders" />
         <StatCard label="Paid Orders" value={formatNumber(data.totals.orders)} hint={`${data.totals.allOrdersCount} total orders`} />
         <StatCard
           label="Average Order"

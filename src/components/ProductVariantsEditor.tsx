@@ -23,7 +23,7 @@ const OPTION_NAME_SUGGESTIONS = [
 ];
 
 const QUICK_OPTION_PRESETS: { label: string; name: string; values: string[] }[] = [
-  { label: "+ Purity (22K / 18K / 14K)", name: "Purity", values: ["22K", "18K", "14K"] },
+  { label: "+ Purity (24K / 18K / 14K)", name: "Purity", values: ["24K", "18K", "14K"] },
   { label: "+ Metal Colour", name: "Metal Colour", values: ["Yellow Gold", "Rose Gold", "White Gold"] },
   { label: "+ Ring Size", name: "Ring Size", values: ["12", "14", "16", "18"] },
   { label: "+ Length", name: "Length", values: ["40 cm", "45 cm", "50 cm"] },
@@ -37,7 +37,7 @@ const variantLabelCls = "block text-[11px] font-semibold tracking-wide text-[#6A
 function getValueSuggestions(optionName: string): string[] {
   const lower = optionName.toLowerCase();
   if (lower.includes("purity") || lower.includes("karat") || lower.includes("carat")) {
-    return ["24K", "22K", "18K", "14K"];
+    return ["24K", "18K", "14K"];
   }
   if (lower.includes("metal") || lower.includes("color") || lower.includes("colour") || lower.includes("tone")) {
     return ["Yellow Gold", "Rose Gold", "White Gold", "Two-Tone"];
@@ -354,8 +354,8 @@ export function ProductVariantsEditor({
   const addCustomVariant = () => {
     const nextNum = manualVariants.length + 1;
     const baseSku = (base.sku || "DJ-VAR").trim().toUpperCase();
-    const defaultMetal = base.metal || "22K Yellow Gold";
-    const defaultPurity = base.purityPercentage || 91.6;
+    const defaultMetal = base.metal || "18K Yellow Gold";
+    const defaultPurity = base.purityPercentage || 75;
     const defaultSize = base.sizeOrLength || "Standard";
     const defaultNet = base.netWeightGrams || 5;
     const defaultGross = base.grossWeightGrams || defaultNet;
@@ -992,19 +992,18 @@ export function ProductVariantsEditor({
                     <label className={variantLabelCls}>
                       Purity (%)
                       <select
-                        value={String(variant.purityPercentage ?? 91.6)}
+                        value={String(variant.purityPercentage ?? 75)}
                         onChange={(e) =>
-                          updateCustomBullionVariant(variant.id, { purityPercentage: Number(e.target.value) || 91.6 })
+                          updateCustomBullionVariant(variant.id, { purityPercentage: Number(e.target.value) || 75 })
                         }
                         className={variantInputCls}
                       >
-                        {!["99.9", "91.6", "75", "58.5"].includes(String(variant.purityPercentage ?? 91.6)) && (
+                        {!["99.9", "75", "58.5"].includes(String(variant.purityPercentage ?? 75)) && (
                           <option value={String(variant.purityPercentage)}>
                             Custom ({variant.purityPercentage}%)
                           </option>
                         )}
                         <option value="99.9">24K (99.9%)</option>
-                        <option value="91.6">22K (91.6%)</option>
                         <option value="75">18K (75.0%)</option>
                         <option value="58.5">14K (58.5%)</option>
                       </select>
@@ -1278,7 +1277,7 @@ export function ProductVariantsEditor({
                           addOptionValues(option.id, draft);
                         }
                       }}
-                      placeholder="Type value & press Enter (or comma-separated: 22K, 18K, 14K)"
+                      placeholder="Type value & press Enter (or comma-separated: 24K, 18K, 14K)"
                       className="h-9 min-w-56 flex-1 rounded-xl border border-[#E5DEC9] bg-white px-3 text-xs text-[#0A0A0A] outline-none focus:border-[#D4AF37]"
                     />
                     <button

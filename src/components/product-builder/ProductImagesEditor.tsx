@@ -10,6 +10,8 @@ export type ImageGalleryPreset = {
 
 type ProductImagesEditorProps = {
   images: string[];
+  videos?: string[];
+  supportsVideo?: boolean;
   presets: readonly ImageGalleryPreset[];
   uploadError: string | null;
   isUploading?: boolean;
@@ -19,10 +21,17 @@ type ProductImagesEditorProps = {
   anglePrefix?: string;
   onUploadFiles: (files: FileList) => void | Promise<void>;
   onChangeImages: (nextImages: string[]) => void;
+  onChangeVideos?: (nextVideos: string[]) => void;
 };
+
+function isVideoMediaUrl(url: string): boolean {
+  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url) || url.includes("/uploads/videos/");
+}
 
 export function ProductImagesEditor({
   images,
+  videos = [],
+  supportsVideo = false,
   presets,
   uploadError,
   isUploading = false,
@@ -32,27 +41,45 @@ export function ProductImagesEditor({
   anglePrefix = "Angle",
   onUploadFiles,
   onChangeImages,
+  onChangeVideos,
 }: ProductImagesEditorProps) {
   const [urlInput, setUrlInput] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [previewVideoIdx, setPreviewVideoIdx] = useState<number | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [urlFeedback, setUrlFeedback] = useState<string | null>(null);
 
-  const addImageUrls = () => {
+  const addMediaUrls = () => {
     const rawTokens = urlInput
       .split(/[\n,]+/)
       .map((s) => s.trim())
       .filter(Boolean);
     if (rawTokens.length === 0) return;
 
-    const uniqueToAdd = rawTokens.filter((url) => !images.includes(url));
-    if (uniqueToAdd.length === 0) {
-      setUrlFeedback("Entered URL(s) are already in the gallery.");
+    const nextImages = [...images];
+    const nextVideos = [...videos];
+    let addedCount = 0;
+
+    for (const url of rawTokens) {
+      if (supportsVideo && onChangeVideos && isVideoMediaUrl(url)) {
+        if (!nextVideos.includes(url) && nextVideos.length < 6) {
+          nextVideos.push(url);
+          addedCount += 1;
+        }
+      } else if (!nextImages.includes(url)) {
+        nextImages.push(url);
+        addedCount += 1;
+      }
+    }
+
+    if (addedCount === 0) {
+      setUrlFeedback("Entered URL(s) are already added (or max 6 videos reached).");
       return;
     }
 
-    onChangeImages([...images, ...uniqueToAdd]);
+    if (nextImages.length !== images.length) onChangeImages(nextImages);
+    if (onChangeVideos && nextVideos.length !== videos.length) onChangeVideos(nextVideos);
     setUrlInput("");
     setUrlFeedback(null);
   };
@@ -94,26 +121,47 @@ export function ProductImagesEditor({
     onChangeImages(exists ? images.filter((img) => img !== src) : [...images, src]);
   };
 
-  const copyImageUrl = async (src: string, idx: number) => {
+  const copyMediaUrl = async (src: string, key: string) => {
     try {
       await navigator.clipboard.writeText(src);
-      setCopiedIdx(idx);
+      setCopiedKey(key);
       setTimeout(() => {
-        setCopiedIdx((current) => (current === idx ? null : current));
+        setCopiedKey((current) => (current === key ? null : current));
       }, 1800);
     } catch {
       // Ignore clipboard failures in restricted environments
     }
   };
 
+  const moveVideo = (idx: number, delta: -1 | 1) => {
+    if (!onChangeVideos) return;
+    const target = idx + delta;
+    if (target < 0 || target >= videos.length) return;
+    const next = [...videos];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    onChangeVideos(next);
+  };
+
+  const removeVideo = (idx: number) => {
+    if (!onChangeVideos) return;
+    onChangeVideos(videos.filter((_, i) => i !== idx));
+    if (previewVideoIdx === idx) {
+      setPreviewVideoIdx(null);
+    } else if (previewVideoIdx !== null && previewVideoIdx > idx) {
+      setPreviewVideoIdx(previewVideoIdx - 1);
+    }
+  };
+
   const activePreviewSrc = previewIdx !== null ? images[previewIdx] : null;
+  const activePreviewVideoSrc = previewVideoIdx !== null ? videos[previewVideoIdx] : null;
+  const totalCount = images.length + (supportsVideo ? videos.length : 0);
 
   return (
     <div className="mt-5 border-t border-[#EFE9DA] pt-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className={builderLabelCls}>
-            {headingLabel} ({images.length})
+            {headingLabel} ({supportsVideo ? `${images.length} photos · ${videos.length} videos` : totalCount})
           </span>
           <p className="text-[11px] text-[#786D5E]">{helperText}</p>
         </div>
@@ -123,7 +171,7 @@ export function ProductImagesEditor({
             onClick={() => onChangeImages([images[0]])}
             className="rounded-lg border border-[#E5DEC9] bg-white px-2.5 py-1 text-[11px] font-medium text-[#786D5E] transition-colors hover:border-rose-300 hover:text-rose-600"
           >
-            Keep Only Primary
+            Keep Only Primary Photo
           </button>
         )}
       </div>
@@ -162,15 +210,25 @@ export function ProductImagesEditor({
           {isUploading
             ? "Uploading jewellery media..."
             : isDragging
-              ? "Drop images to add to gallery"
-              : "Click to browse or drag & drop product photos"}
+              ? supportsVideo
+                ? "Drop photos & videos to add to product"
+                : "Drop images to add to gallery"
+              : supportsVideo
+                ? "Click to browse or drag & drop photos & videos (multiple)"
+                : "Click to browse or drag & drop product photos"}
         </span>
         <span className="mt-1 text-[11px] text-[#786D5E]">
-          Supports multiple high-res JPG, PNG, or WEBP files (up to 8 MB each)
+          {supportsVideo
+            ? "Select multiple JPG/PNG/WEBP photos (up to 8 MB) and MP4/WebM/MOV videos (up to 50 MB, max 6 videos) together"
+            : "Supports multiple high-res JPG, PNG, or WEBP files (up to 8 MB each)"}
         </span>
         <input
           type="file"
-          accept="image/*"
+          accept={
+            supportsVideo
+              ? "image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.jpg,.jpeg,.png,.webp,.avif"
+              : "image/*"
+          }
           multiple
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
@@ -196,15 +254,19 @@ export function ProductImagesEditor({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              addImageUrls();
+              addMediaUrls();
             }
           }}
-          placeholder="Paste one or comma-separated image URLs (e.g. /P1.jpeg, https://...)"
+          placeholder={
+            supportsVideo
+              ? "Paste photo or video URLs (comma-separated, e.g. /P1.jpeg, https://.../reel.mp4)"
+              : "Paste one or comma-separated image URLs (e.g. /P1.jpeg, https://...)"
+          }
           className="h-9 flex-1 rounded-xl border border-[#E5DEC9] bg-[#FDFBF7] px-3 font-mono text-xs outline-none focus:border-[#D4AF37] focus:bg-white sm:min-w-60"
         />
         <button
           type="button"
-          onClick={addImageUrls}
+          onClick={addMediaUrls}
           className="h-9 rounded-xl border border-[#D4AF37]/60 bg-[#F7F4EC] px-4 text-xs font-semibold text-[#7F5416] transition-colors hover:bg-[#EFE7D4]"
         >
           + Add URL
@@ -279,11 +341,11 @@ export function ProductImagesEditor({
                   {!src.startsWith("data:") && (
                     <button
                       type="button"
-                      onClick={() => void copyImageUrl(src, idx)}
+                      onClick={() => void copyMediaUrl(src, `img-${idx}`)}
                       title="Copy image URL"
                       className="rounded border border-[#E5DEC9] px-1.5 py-0.5 text-[10px] text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
                     >
-                      {copiedIdx === idx ? "✓" : "Copy"}
+                      {copiedKey === `img-${idx}` ? "✓" : "Copy"}
                     </button>
                   )}
                 </div>
@@ -310,9 +372,132 @@ export function ProductImagesEditor({
             </div>
           ))}
         </div>
-      ) : (
+      ) : null}
+      {images.length === 0 && (!supportsVideo || videos.length === 0) ? (
         <div className="mt-3 rounded-xl border border-dashed border-[#E5DEC9] bg-[#FDFBF7] px-4 py-3 text-center text-xs text-[#786D5E]">
-          No product images added yet. Upload files above, paste URLs, or toggle quick library photos below.
+          {supportsVideo
+            ? "No product photos or videos added yet. Upload files above, paste URLs, or pick library photos below."
+            : "No product images added yet. Upload files above, paste URLs, or toggle quick library photos below."}
+        </div>
+      ) : null}
+
+      {supportsVideo && videos.length > 0 && (
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold tracking-wider text-[#786D5E] uppercase">
+              Product Videos ({videos.length}/6)
+            </span>
+            {onChangeVideos && (
+              <button
+                type="button"
+                onClick={() => onChangeVideos([])}
+                className="text-[11px] font-medium text-rose-600 hover:underline"
+              >
+                Clear Videos
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {videos.map((src, idx) => (
+              <div
+                key={`vid-${src.slice(0, 48)}-${idx}`}
+                className="group overflow-hidden rounded-xl border border-[#E6DFCF] bg-white transition-shadow hover:border-[#D4AF37]/70"
+              >
+                <div className="relative aspect-video bg-[#0A0A0A]">
+                  <video
+                    src={src}
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-[#0A0A0A]/85 px-2 py-0.5 text-[10px] font-semibold text-[#D4AF37] uppercase">
+                    Video {idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewVideoIdx(idx)}
+                    className="absolute top-2 right-2 rounded-lg bg-[#0A0A0A]/80 px-2 py-1 text-[10px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100"
+                  >
+                    Expand
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-1 border-t border-[#EFE9DA] p-1.5 text-[11px]">
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveVideo(idx, -1)}
+                      title="Move earlier"
+                      className="rounded border border-[#E5DEC9] px-1.5 py-0.5 text-[#786D5E] hover:border-[#D4AF37] disabled:opacity-30"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === videos.length - 1}
+                      onClick={() => moveVideo(idx, 1)}
+                      title="Move later"
+                      className="rounded border border-[#E5DEC9] px-1.5 py-0.5 text-[#786D5E] hover:border-[#D4AF37] disabled:opacity-30"
+                    >
+                      →
+                    </button>
+                    {!src.startsWith("blob:") && (
+                      <button
+                        type="button"
+                        onClick={() => void copyMediaUrl(src, `vid-${idx}`)}
+                        title="Copy video URL"
+                        className="rounded border border-[#E5DEC9] px-1.5 py-0.5 text-[10px] text-[#786D5E] hover:border-[#D4AF37] hover:text-[#0A0A0A]"
+                      >
+                        {copiedKey === `vid-${idx}` ? "✓" : "Copy"}
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeVideo(idx)}
+                    title="Remove video"
+                    className="rounded bg-rose-50 px-1.5 py-0.5 font-medium text-rose-600 hover:bg-rose-100"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Video Lightbox Preview Modal */}
+      {activePreviewVideoSrc && previewVideoIdx !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Product video preview"
+          onClick={() => setPreviewVideoIdx(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-white p-3 shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between text-xs text-[#786D5E]">
+              <span className="font-semibold text-[#0A0A0A]">
+                Product Video {previewVideoIdx + 1} ({previewVideoIdx + 1} / {videos.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewVideoIdx(null)}
+                className="rounded-lg bg-[#0A0A0A] px-2.5 py-1 text-xs font-semibold text-[#D4AF37]"
+              >
+                Close ✕
+              </button>
+            </div>
+            <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black">
+              <video src={activePreviewVideoSrc} controls autoPlay playsInline className="h-full w-full" />
+            </div>
+          </div>
         </div>
       )}
 

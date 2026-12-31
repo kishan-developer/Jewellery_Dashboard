@@ -138,14 +138,14 @@ export function summarizeMetalComponents(
 
 function createPresetComponent(type: MaterialComponentType, rates: GoldRatesInput): MetalComponent {
   if (type === "gold") {
-    const rate = getGoldRatePerGram("22K", 91.6, rates);
+    const rate = getGoldRatePerGram("18K", 75, rates);
     const netWeight = 4.0;
     return {
       id: uid(),
       materialType: "gold",
-      name: "22K Yellow Gold",
-      purity: "22K",
-      purityPercentage: 91.6,
+      name: "18K Yellow Gold",
+      purity: "18K",
+      purityPercentage: 75,
       colour: "Yellow Gold",
       grossWeight: 4.2,
       netWeight,
@@ -805,7 +805,7 @@ export function MultiMetalEditor({
                       type="text"
                       value={comp.name}
                       onChange={(e) => updateComponent(comp.id, { name: e.target.value })}
-                      placeholder="e.g. 22K Yellow Gold"
+                      placeholder="e.g. 18K Yellow Gold"
                       className={builderCompactInputCls}
                     />
                   </label>
@@ -823,6 +823,35 @@ export function MultiMetalEditor({
                         className={builderCompactInputCls}
                       />
                     </label>
+                  ) : comp.materialType === "gold" ? (
+                    <label className="flex flex-col">
+                      <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
+                        Purity / Grade
+                      </span>
+                      <select
+                        value={comp.purity ?? "18K"}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const pctMap: Record<string, number> = {
+                            "24K": 99.9,
+                            "18K": 75,
+                            "14K": 58.5,
+                          };
+                          updateComponent(comp.id, {
+                            purity: val,
+                            purityPercentage: pctMap[val] ?? comp.purityPercentage,
+                          });
+                        }}
+                        className={builderCompactInputCls}
+                      >
+                        {!["24K", "18K", "14K"].includes(comp.purity ?? "") && comp.purity && (
+                          <option value={comp.purity}>{comp.purity}</option>
+                        )}
+                        <option value="24K">24K (99.9%)</option>
+                        <option value="18K">18K (75.0%)</option>
+                        <option value="14K">14K (58.5%)</option>
+                      </select>
+                    </label>
                   ) : (
                     <label className="flex flex-col">
                       <span className={`${builderLabelCls} flex h-4 items-center whitespace-nowrap`}>
@@ -836,22 +865,20 @@ export function MultiMetalEditor({
                           const upper = val.toUpperCase();
                           const inferredPct = upper.includes("24K")
                             ? 99.9
-                            : upper.includes("22K")
-                              ? 91.6
-                              : upper.includes("18K")
-                                ? 75
-                                : upper.includes("14K")
-                                  ? 58.5
-                                  : upper.includes("925")
-                                    ? 92.5
-                                    : upper.includes("950")
-                                      ? 95
-                                      : upper.includes("999")
-                                        ? 99.9
-                                        : comp.purityPercentage;
+                            : upper.includes("18K")
+                              ? 75
+                              : upper.includes("14K")
+                                ? 58.5
+                                : upper.includes("925")
+                                  ? 92.5
+                                  : upper.includes("950")
+                                    ? 95
+                                    : upper.includes("999")
+                                      ? 99.9
+                                      : comp.purityPercentage;
                           updateComponent(comp.id, { purity: val, purityPercentage: inferredPct });
                         }}
-                        placeholder="22K / 18K / 925"
+                        placeholder="999 / 925 / Natural"
                         className={builderCompactInputCls}
                       />
                     </label>
@@ -1119,7 +1146,7 @@ export function MultiMetalEditor({
                                 purityPercentage: e.target.value ? Number(e.target.value) : undefined,
                               })
                             }
-                            placeholder="e.g. 91.6 or 75"
+                            placeholder="e.g. 75 or 58.5"
                             className={builderCompactInputCls}
                           />
                         </label>

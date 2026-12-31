@@ -66,8 +66,8 @@ export function BusinessAnalyticsView() {
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Gross Revenue" value={formatCompact(grossRev)} hint="from non-cancelled orders" />
-        <StatCard label="Total Orders" value={formatNumber(totalOrders)} hint={`${overview?.totals?.allOrdersCount ?? 0} total recorded`} />
+        <StatCard label="Gross Revenue" value={formatCompact(grossRev)} hint="from paid &amp; successful orders" />
+        <StatCard label="Paid Orders" value={formatNumber(totalOrders)} hint={`${overview?.totals?.allOrdersCount ?? 0} total recorded`} />
         <StatCard label="Avg. Ticket Size" value={formatPrice(Math.round(avgOrder))} hint="per active order" />
         <StatCard label="Active Branches" value={`${activeBranchCount}`} hint="configured showrooms & vaults" />
       </div>
@@ -158,7 +158,14 @@ export function DailySalesOverviewView() {
     };
   }, [auth]);
 
-  const liveActive = liveOrders.filter((o) => o.status !== "Cancelled" && o.status !== "Returned");
+  const liveActive = liveOrders.filter(
+    (o) => o.status !== "Cancelled" && o.status !== "Returned" && o.paymentStatus === "Paid",
+  );
+  const failedOrUnpaidOrders = liveOrders.filter(
+    (o) =>
+      o.paymentStatus === "Failed" ||
+      (o.paymentStatus === "Pending" && o.status !== "Cancelled" && o.status !== "Returned"),
+  );
   const todaysTotal = liveActive.slice(0, 12).reduce((sum, o) => sum + Number(o.grandTotal ?? 0), 0);
 
   const totalGoldGrams = liveActive.slice(0, 12).reduce((sum, o) => {
@@ -198,10 +205,10 @@ export function DailySalesOverviewView() {
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Recent Billing" value={formatPrice(todaysTotal)} hint="active orders" />
-        <StatCard label="Invoices Closed" value={`${invoiceCount}`} hint="showroom + online" />
+        <StatCard label="Recent Billing (Paid)" value={formatPrice(todaysTotal)} hint="paid successful orders" />
+        <StatCard label="Invoices Closed" value={`${invoiceCount}`} hint="paid orders only" />
         <StatCard label="Metal Weight Sold" value={`${Math.round(totalGoldGrams * 100) / 100} g`} hint="hallmarked weight" />
-        <StatCard label="Paid Settlement Rate" value={convRate} hint={`${paidCount} paid orders`} />
+        <StatCard label="Failed / Unpaid" value={`${failedOrUnpaidOrders.length}`} hint={`${convRate} paid settlement rate`} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
@@ -209,10 +216,54 @@ export function DailySalesOverviewView() {
           <h2 className="card-title mb-3">Recent Orders</h2>
           <OrdersTable limit={8} />
         </section>
-        <Card title="Fastest Moving Pieces" subtitle="Units sold">
+        <Card title="Fastest Moving Pieces" subtitle="Paid units sold">
           <BarList data={liveTopItems} format={formatCompact} />
         </Card>
       </div>
+
+      {failedOrUnpaidOrders.length > 0 && (
+        <section className="card mt-4 border-rose-200/80">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="card-title">Payment Failed / Unpaid Orders</h2>
+              <p className="text-xs text-muted">Excluded from Total Revenue until payment succeeds</p>
+            </div>
+            <Badge tone="red">{failedOrUnpaidOrders.length} orders</Badge>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Date</th>
+                  <th>Customer</th>
+                  <th>Payment</th>
+                  <th>Status</th>
+                  <th className="text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {failedOrUnpaidOrders.map((o) => (
+                  <tr key={String(o._id ?? o.invoiceNumber)}>
+                    <td className="font-mono text-xs font-semibold text-rose-700">
+                      {String(o.invoiceNumber ?? o._id ?? "")}
+                    </td>
+                    <td className="text-xs text-muted">{String(o.createdAt ?? "").slice(0, 10)}</td>
+                    <td className="text-xs font-medium">{String(o.customerName ?? "Customer")}</td>
+                    <td>
+                      <Badge tone={o.paymentStatus === "Failed" ? "red" : "amber"}>
+                        {String(o.paymentMethod ?? "Razorpay")} · {String(o.paymentStatus ?? "Pending")}
+                      </Badge>
+                    </td>
+                    <td className="text-xs text-muted">{String(o.status ?? "Processing")}</td>
+                    <td className="text-right font-semibold">{formatPrice(Number(o.grandTotal ?? 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </>
   );
 }

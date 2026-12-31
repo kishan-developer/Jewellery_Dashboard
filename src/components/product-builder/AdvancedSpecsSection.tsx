@@ -174,11 +174,10 @@ export function AdvancedSpecsSection({
               className={builderInputCls}
             >
               <option value="">Select purity mark</option>
-              {!["24K", "22K", "18K", "14K", "999", "925"].includes(purityMark) && purityMark && (
+              {!["24K", "18K", "14K", "999", "925"].includes(purityMark) && purityMark && (
                 <option value={purityMark}>{purityMark}</option>
               )}
               <option value="24K">24K (99.9%)</option>
-              <option value="22K">22K (91.6%)</option>
               <option value="18K">18K (75.0%)</option>
               <option value="14K">14K (58.5%)</option>
               <option value="999">999 Fine Silver</option>
@@ -192,12 +191,11 @@ export function AdvancedSpecsSection({
               list="primary-metal-label-presets"
               value={metalLabel}
               onChange={(e) => onFieldChange("metal", e.target.value)}
-              placeholder="e.g. 22K Yellow Gold / 18K Rose Gold"
+              placeholder="e.g. 18K Yellow Gold / 18K Rose Gold"
               className={builderInputCls}
             />
             <datalist id="primary-metal-label-presets">
               <option value="24K Yellow Gold" />
-              <option value="22K Yellow Gold" />
               <option value="18K Rose Gold" />
               <option value="18K Yellow Gold" />
               <option value="18K White Gold" />
@@ -532,7 +530,7 @@ export function AdvancedSpecsSection({
               type="text"
               value={tagsText}
               onChange={(e) => onFieldChange("tagsText", e.target.value)}
-              placeholder="22K, Bridal, Filigree, Heritage"
+              placeholder="18K, Bridal, Filigree, Heritage"
               className={builderInputCls}
             />
           </label>

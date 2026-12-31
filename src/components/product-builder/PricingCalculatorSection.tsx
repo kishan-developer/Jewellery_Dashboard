@@ -48,7 +48,6 @@ export function PricingCalculatorSection({
   const [draftSilver10g, setDraftSilver10g] = useState(String(findOtherRate(rates, "silver", 120, "g").rate * 10));
   const [draftDiamondCt, setDraftDiamondCt] = useState(String(findOtherRate(rates, "diamond", 65000, "ct").rate));
 
-  const gold22kPer10g = Math.round(rates.gold24kPer10g * (22 / 24));
   const silver10g = findOtherRate(rates, "silver", 120, "g").rate * 10;
   const diamondPerCt = findOtherRate(rates, "diamond", 65000, "ct").rate;
 
@@ -119,14 +118,10 @@ export function PricingCalculatorSection({
           )}
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3 lg:grid-cols-5">
           <div className="rounded-xl border border-[#E6DFCF] bg-white px-3 py-2">
             <span className="text-[10px] font-semibold text-[#786D5E] uppercase">24K / 10g</span>
             <p className="mt-0.5 font-bold text-[#0A0A0A]">{formatPrice(rates.gold24kPer10g)}</p>
-          </div>
-          <div className="rounded-xl border border-[#E6DFCF] bg-white px-3 py-2">
-            <span className="text-[10px] font-semibold text-[#786D5E] uppercase">22K / 10g</span>
-            <p className="mt-0.5 font-bold text-[#0A0A0A]">{formatPrice(gold22kPer10g)}</p>
           </div>
           <div className="rounded-xl border border-[#E6DFCF] bg-white px-3 py-2">
             <span className="text-[10px] font-semibold text-[#786D5E] uppercase">18K / 10g</span>

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useAuthSession } from "@/lib/apiClient";
 import { formatDate, formatPrice } from "@/lib/format";
 import { useGetOrdersQuery } from "@/store/api/dashboardApi";
-import { StatusBadge } from "./ui";
+import { StatusBadge, Badge } from "./ui";
 
 export type OrderStatus = "Delivered" | "Shipped" | "Processing" | "Cancelled" | "Returned";
 
@@ -15,6 +15,7 @@ type Row = {
   city: string;
   itemsSummary: string;
   status: OrderStatus;
+  paymentStatus: "Paid" | "Pending" | "Failed" | "Refunded";
   total: number;
 };
 
@@ -63,6 +64,9 @@ export function OrdersTable({
               .map((i) => `${String(i.name ?? "Jewellery")}${Number(i.quantity ?? 1) > 1 ? ` × ${i.quantity}` : ""}`)
               .join(", ") || "Jewellery",
           status: toStatus(o.status),
+          paymentStatus: (["Paid", "Pending", "Failed", "Refunded"].includes(String(o.paymentStatus))
+            ? String(o.paymentStatus)
+            : "Paid") as Row["paymentStatus"],
           total: Number(o.grandTotal ?? o.total ?? 0),
         };
       });
@@ -77,6 +81,7 @@ export function OrdersTable({
         .map((line) => `${line.product.name}${line.quantity > 1 ? ` × ${line.quantity}` : ""}`)
         .join(", "),
       status: order.status,
+      paymentStatus: "Paid" as const,
       total: order.total,
     }));
   }, [auth, limit, liveOrdersData, orders]);
@@ -112,7 +117,22 @@ export function OrdersTable({
                 </td>
                 <td className="text-muted">{order.itemsSummary}</td>
                 <td>
-                  <StatusBadge status={order.status} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={order.status} />
+                    <Badge
+                      tone={
+                        order.paymentStatus === "Paid"
+                          ? "green"
+                          : order.paymentStatus === "Failed"
+                            ? "red"
+                            : order.paymentStatus === "Refunded"
+                              ? "slate"
+                              : "amber"
+                      }
+                    >
+                      {order.paymentStatus}
+                    </Badge>
+                  </div>
                 </td>
                 <td className="text-right font-semibold">{formatPrice(order.total)}</td>
               </tr>
